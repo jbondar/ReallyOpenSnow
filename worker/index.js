@@ -17,7 +17,7 @@ import '../forecast-data.js';
 import calib from '../data/alta_calibration.json';
 import resortsCfg from '../data/resorts.json';
 
-const { MODELS, ENSEMBLES, POINT, ATWATER, TZ, HOURLY_VARS, omQuery, getJSON, getForecast, build, rollingTempBias, localKey, dateOf, addDays } = globalThis;
+const { MODELS, ENSEMBLES, POINT, ATWATER, TZ, HOURLY_VARS, omQuery, getJSON, getForecast, build, rollingTempBias, localKey, dateOf, addDays, skiDay } = globalThis;
 const LEADS = [1, 2, 3, 4, 5, 6, 7];
 const WIND_STATION = 'HDP';     // Hidden Peak, 11,000 ft, the nearest ridgetop wind in the NWS feed
 const WIND_MIN_DAYS = 14;       // matched days before the wind correction switches on
@@ -43,6 +43,7 @@ export default {
     if (ph) return photoTile(request, +ph[1], +ph[2], +ph[3]);
     const resort = RESORTS[url.searchParams.get('r') || 'alta'];
     if (url.pathname === '/api/report') return edgeCached(request, '/api/report', 900, altaReport);
+    if (url.pathname === '/api/widget') return edgeCached(request, '/api/widget', 1800, () => widgetData(env));
     if (url.pathname === '/api/camtimes' && resort) return edgeCached(request, `/api/camtimes?r=${resort.id}`, 60, () => camTimes(resort));
     if (url.pathname === '/api/video' && resort?.video) return edgeCached(request, `/api/video?r=${resort.id}`, 1800, () => latestVideos(resort.video));
     if (url.pathname === '/api/run' && request.method === 'POST') {
@@ -423,6 +424,31 @@ async function altaReport() {
     hourly: (A.weather?.observation?.weather || []).filter(o => o.location?.slug === 'mid_mountain' && /^\d{4}-\d\d-\d\d \d\d:00/.test(o.dated_at || ''))
       .map(o => ({ t: o.dated_at.slice(0, 16).replace(' ', 'T'), snow: num(o.snow), water: num(o.water), temp: num(o.temperature) })),
     url: ALTA_WEATHER,
+  };
+}
+
+// For the iPhone widget, in one small reply: Alta's ski days (6 pm to 6 pm) from the one under way,
+// built as the Alta page builds them (same models, nightly corrections and mid-mountain plot hours,
+// minus the NWS grids, which only add their own line on the page), Alta's report and the Salt Lake
+// avalanche rating
+async function widgetData(env) {
+  const models = MODELS.map(m => m.id).join(',');
+  const [corrections, report, det, ens, avy] = await Promise.all([
+    env.SCORE.get('corrections', 'json').catch(() => null),
+    altaReport().catch(() => null),
+    getForecast(omQuery({ hourly: HOURLY_VARS.join(','), models, past_days: 1 })),
+    getJSON('https://ensemble-api.open-meteo.com/v1/ensemble?' + omQuery({ hourly: 'precipitation,temperature_2m', models: ENSEMBLES.map(e => e.id).join(','), past_days: 1 })).catch(() => null),
+    avalanche(env).catch(() => null),
+  ]);
+  const b = build({ data: { calib, det, ens, corrections: corrections || {}, report } });
+  const from = b.days.findIndex(d => d.date === skiDay(b.nowKey));
+  const z = avy?.zone;
+  return {
+    at: new Date().toISOString(), today: b.today,
+    days: b.days.slice(Math.max(0, from), Math.max(0, from) + 8)
+      .map(d => ({ date: d.date, snow: round(d.snow, 1), water: round(d.water) })),
+    report: report && { at: report.at, last24: report.last24, storm: report.storm, base: report.base, season: report.season },
+    avy: z && { level: z.level ?? null, danger: z.danger || null, end: z.end || null, link: z.link || null, offSeason: !!z.offSeason },
   };
 }
 
