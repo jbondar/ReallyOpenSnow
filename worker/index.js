@@ -160,7 +160,7 @@ async function observed(env, today) {
 async function windObs(env) {
   // The NWS refuses requests without a User-Agent, which Workers don't send by default
   const r = await fetch(`https://api.weather.gov/stations/${WIND_STATION}/observations?limit=200`, {
-    headers: { 'User-Agent': 'wasatch-bc-atlas (https://wasatch-bc-atlas.mattsanford.workers.dev)', Accept: 'application/geo+json' },
+    headers: { 'User-Agent': 'ReallyOpenSnow (https://snow.jakebondar.com)', Accept: 'application/geo+json' },
   });
   if (!r.ok) throw new Error(`${r.status} from api.weather.gov`);
   const d = await r.json();
@@ -332,7 +332,7 @@ const pick = d => d ? { water: d.water, snow: d.snow, hi: d.hi, lo: d.lo, recons
 
 // ---------- resort extras: Alta's own report, cam picture times, weather video ----------
 const RESORTS = Object.fromEntries(resortsCfg.resorts.map(r => [r.id, r]));
-const UA = { 'User-Agent': 'wasatch-bc-atlas (https://wasatch-bc-atlas.mattsanford.workers.dev)' };
+const UA = { 'User-Agent': 'ReallyOpenSnow (https://snow.jakebondar.com)' };
 
 // Aerial photo for the backcountry map's deep zooms: USGS NAIP Plus, the National Map's mosaic of NAIP
 // and high-resolution orthoimagery (public domain; over the Cottonwoods a winter, snow-on flight). Its
@@ -499,7 +499,7 @@ async function uphillCached(request) {
   if (hit) return hit;
   let body;
   try {
-    const r = await fetch(ALTA_UPHILL, { headers: { 'User-Agent': 'wasatch-bc-atlas (https://wasatch-bc-atlas.mattsanford.workers.dev)' } });
+    const r = await fetch(ALTA_UPHILL, { headers: { 'User-Agent': 'ReallyOpenSnow (https://snow.jakebondar.com)' } });
     if (!r.ok) throw new Error(`${r.status} from alta.com`);
     const text = (await r.text()).replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')
       .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#0?39;|&rsquo;/g, "'").replace(/\s+/g, ' ');
