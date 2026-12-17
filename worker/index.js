@@ -41,6 +41,8 @@ export default {
     if (om) return openMeteo(request, url, om[1]);
     const ph = url.pathname.match(/^\/photo\/(\d+)\/(\d+)\/(\d+)\.jpg$/);
     if (ph) return photoTile(request, +ph[1], +ph[2], +ph[3]);
+    const dm = url.pathname.match(/^\/dem\/(\d+)\/(\d+)\/(\d+)\.png$/);
+    if (dm) return elevationTile(request, +dm[1], +dm[2], +dm[3]);
     const resort = RESORTS[url.searchParams.get('r') || 'alta'];
     if (url.pathname === '/api/report') return edgeCached(request, '/api/report', 900, altaReport);
     if (url.pathname === '/api/widget') return edgeCached(request, '/api/widget', 1800, () => widgetData(env));
@@ -343,6 +345,22 @@ const UA = { 'User-Agent': 'ReallyOpenSnow (https://snow.jakebondar.com)' };
 const PHOTO = 'https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage';
 const PHOTO_Z = [15, 17], PHOTO_PX = 1024, PHOTO_BOX = [-111.95, 40.45, -111.45, 40.75];   // W S E N
 const MERC = 20037508.342789244;
+// AWS Terrain Tiles (Terrarium), unchanged since 2017. S3 answers with no Cache-Control, so browsers
+// refetched the same tile for each consumer; from here it is cached forever, in the browser and here.
+const TERRARIUM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium';
+async function elevationTile(request, z, x, y) {
+  const n = 2 ** z;
+  if (z > 15 || x >= n || y >= n) return new Response('Not found', { status: 404 });
+  const cache = caches.default, key = new Request(new URL(`/dem/${z}/${x}/${y}.png`, request.url));
+  const hit = await cache.match(key);
+  if (hit) return hit;
+  const r = await fetch(`${TERRARIUM}/${z}/${x}/${y}.png`);
+  if (!r.ok) return new Response('Elevation unavailable', { status: r.status === 404 ? 404 : 502, headers: { 'cache-control': 'no-store' } });
+  const res = new Response(r.body, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=31536000, immutable', 'access-control-allow-origin': '*' } });
+  await cache.put(key, res.clone());
+  return res;
+}
+
 async function photoTile(request, z, x, y) {
   const n = 2 ** z, lon = (x + 0.5) / n * 360 - 180, lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + 0.5) / n))) * 180 / Math.PI;
   if (z < PHOTO_Z[0] || z > PHOTO_Z[1] || lon < PHOTO_BOX[0] || lon > PHOTO_BOX[2] || lat < PHOTO_BOX[1] || lat > PHOTO_BOX[3]) return new Response('Not found', { status: 404 });
