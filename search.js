@@ -1,7 +1,8 @@
 // Search any place: peaks, passes, bowls, ski areas, SNOTEL stations and towns across the western US
 // (worker/places.js, data/places.tsv). Fills every <div data-search> on the page with a search box.
 // Choosing a place opens its forecast (forecast?r=@lat,lon). A ski area that is one of the hand-made
-// resorts opens that resort's page instead, which has its cams, calibration and report.
+// resorts opens that resort's page instead, which has its cams, calibration and report. A page can
+// take the place itself instead (the map flies to it): set box.onPick = place => …
 (() => {
   const SEARCH_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -39,7 +40,12 @@
       list.hidden = false; input.setAttribute('aria-expanded', 'true');
       if (active >= 0) input.setAttribute('aria-activedescendant', `${id}-${active}`); else input.removeAttribute('aria-activedescendant');
     };
-    const go = async i => { const p = results[i]; if (!p) return; input.blur(); close(); location.href = await hrefFor(p); };
+    const go = async i => {
+      const p = results[i]; if (!p) return;
+      input.blur(); close();
+      if (box.onPick) { input.value = p.name; box.onPick(p); return; }
+      location.href = await hrefFor(p);
+    };
 
     async function query(q) {
       ctl?.abort(); ctl = new AbortController();

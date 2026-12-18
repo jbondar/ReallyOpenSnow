@@ -376,6 +376,7 @@ map.on('click', e => {
       .addTo(map);
     return;
   }
+  if (!sheetOpenAtTap && !e.originalEvent?.target?.closest?.('.maplibregl-marker')) identify(e.lngLat);
 });
 // one label per zone: the centre of the bbox if it falls inside, else the widest horizontal chord through it
 function labelPoint(f) {
@@ -423,6 +424,8 @@ function bindUI() {
   const $ = id => document.getElementById(id);
 
   bindMenu();
+  bindKey();
+  bindSearch();
 
   // base map, shading and layers: the menu's option rows
   document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
@@ -581,11 +584,80 @@ function renderLegend() {
   const rgb = c => `rgb(${c.join(',')})`;
   const ramp = items => { el.className = 'key-row ramp'; el.innerHTML = items.map(([c, l]) => `<span><i style="background:${rgb(c)}"></i>${l}</span>`).join(''); };
   el.className = 'key-row';
-  if (state.mode === 'slope') ramp(SLOPE_CLASSES.map(([lo, , c], i) => [c, i === SLOPE_CLASSES.length - 1 ? `${lo}°+` : lo]));
-  else if (state.mode === 'aspect') ramp(ASPECTS.map((a, i) => [ASPECT_COLORS[i], a]));
+  // Each strip says what it is: a bare row of numbers doesn't
+  const titled = (t, items) => { ramp(items); el.insertAdjacentHTML('afterbegin', `<b class="key-t">${t}</b>`); };
+  if (state.mode === 'slope') titled('Slope<br>angle', SLOPE_CLASSES.map(([lo, , c], i) => [c, i === SLOPE_CLASSES.length - 1 ? `${lo}°+` : `${lo}°`]));
+  else if (state.mode === 'aspect') titled('Facing', ASPECTS.map((a, i) => [ASPECT_COLORS[i], a]));
   else if (state.mode === 'match') el.innerHTML = `<span><i style="background:${rgb(MATCH_COLOR)}"></i>Rose ${state.minSlope}°+ · ${popcount(state.mask)}/24</span>`;
   else if (state.mode === 'safe') el.innerHTML = `<span><i style="background:${rgb(SAFE_COLOR)}"></i>Under ${SAFE_MAX_SLOPE}° · no runout above</span>`;
   else el.innerHTML = '';
+  renderKeyList();
+}
+
+// "What's on the map": a swatch and a plain name for each thing drawn, only the ones showing now.
+// Open on a first visit on a big screen (on a phone it would cover a third of the map); after that it
+// stays as it was left. It folds away when a tap or a search opens a place's card.
+function renderKeyList() {
+  const el = document.getElementById('key-list');
+  if (!el) return;
+  const on = id => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none';
+  const rows = [
+    on('tours-line') && ['<i class="sw-line" style="background:#2ee6ff"></i>', 'Ski tours (tap one for its card)'],
+    on('tours-pin') && ['<i class="sw-pin"></i>', 'Tour objective'],
+    state.route?.length > 1 && ['<i class="sw-line" style="background:#ffcf4a"></i>', 'Your picked tour'],
+    on('avy-line') && ['<i class="sw-box" style="border-color:#ff3b6b;background:rgba(255,59,107,.18)"></i>', 'Avalanche paths (1989 survey; tap one)'],
+    on('zones-line') && ['<i class="sw-dash"></i>', 'Avalanche forecast zone border (UAC)'],
+    document.querySelector('.alta-marker') && ['<b class="am-mono">AL</b>', 'Alta: snow forecast, next 5 days (tap)'],
+    on('track-line') && map.querySourceFeatures('track').length > 0 && ['<i class="sw-line" style="background:#ff5a5a"></i>', 'Your recorded track'],
+    ['<i class="sw-tap">☝</i>', 'Tap anywhere: height, slope, aspect, zone'],
+  ].filter(Boolean);
+  el.innerHTML = rows.map(([sw, t]) => `<span>${sw}${t}</span>`).join('');
+}
+function bindKey() {
+  const btn = document.getElementById('key-btn'), list = document.getElementById('key-list');
+  const set = open => { list.hidden = !open; btn.setAttribute('aria-expanded', open); btn.textContent = open ? 'Hide key' : "What's on the map"; store.set('keyOpen', open); };
+  set(store.get('keyOpen', !matchMedia('(pointer: coarse)').matches));
+  btn.onclick = () => set(list.hidden);
+  keyFold = () => { if (!list.hidden) set(false); };
+  map.on('idle', renderKeyList);
+}
+
+/* ---------- search, and tap anywhere for what's there ---------- */
+let pickMarker = null, sheetOpenAtTap = false, keyFold = () => {};
+async function identify(lngLat, place) {
+  const { lng, lat } = lngLat;
+  keyFold();
+  const pop = new maplibregl.Popup({ maxWidth: '280px', className: 'id-pop' }).setLngLat([lng, lat])
+    .setHTML(`<b>${esc(place?.name || 'This spot')}</b><div class="muted">Reading the terrain…</div>`).addTo(map);
+  const s = await sampleAt(lng, lat).catch(() => null);
+  const zone = state.zones?.features.find(f => inBbox([lng, lat], f.bbox) && inPolygon([lng, lat], f.geometry));
+  const ft = s ? Math.round(s.elev * FT) : place?.ft;
+  const sp = { id: spotId(lat, lng), name: place?.name, k: place?.k, ft: place?.ft || ft, area: [place?.area, place?.st].filter(Boolean).join(', ') || undefined, lat: +lat.toFixed(3), lon: +lng.toFixed(3) };
+  const lvl = zone && typeof risk !== 'undefined' && !avyExpired(risk.avy) ? +risk.avy?.zone?.level : 0;
+  const danger = lvl && DANGER[lvl] ? ` · today <i class="id-chip" style="${chipStyle(lvl)}">${lvl} ${DANGER[lvl].name}</i>` : '';
+  pop.setHTML(`<b>${esc(place?.name || 'This spot')}</b>
+    ${s ? `<div>${fmt(ft)} ft · <b>${fmt(s.slope)}°</b> slope · faces ${aspectLabel(s.aspect)}</div>` : ''}
+    <div class="muted">${zone ? `UAC ${esc(zone.properties.name)} zone${danger}` : 'Outside the Utah Avalanche Center zones'}</div>
+    <div class="id-acts"><a class="id-act" href="${esc(spotHref(sp))}">Snow forecast</a><button class="id-act" data-save>${isSaved(sp.id) ? 'Saved ✓' : 'Save spot'}</button></div>`);
+  pop.getElement().querySelector('[data-save]')?.addEventListener('click', ev => { saveSpot(sp); ev.currentTarget.textContent = 'Saved ✓'; });
+}
+function bindSearch() {
+  const btn = document.getElementById('find-btn'), bar = document.getElementById('bc-search');
+  const box = bar.querySelector('[data-search]');
+  btn.onclick = () => {
+    const open = bar.hidden;
+    bar.hidden = !open; btn.setAttribute('aria-expanded', open);
+    if (open) box.querySelector('input')?.focus();
+  };
+  box.onPick = p => {
+    bar.hidden = true; btn.setAttribute('aria-expanded', 'false');
+    pickMarker?.remove();
+    pickMarker = new maplibregl.Marker({ color: '#ffcf4a' }).setLngLat([p.lon, p.lat]).addTo(map);
+    map.flyTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 13.5), duration: 1800 });
+    map.once('moveend', () => identify({ lng: p.lon, lat: p.lat }, p));
+  };
+  // A tap that only closes the menu doesn't also drop a pin
+  map.getCanvasContainer().addEventListener('pointerdown', () => { sheetOpenAtTap = document.getElementById('panel').dataset.state !== 'closed'; }, true);
 }
 function setBasemap(name) {
   store.set('basemap', name);

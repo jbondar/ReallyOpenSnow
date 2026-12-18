@@ -26,11 +26,15 @@
       <b id="avy-level">…</b>
     </button>
     <button id="focus-btn" class="map-btn focus-btn" aria-pressed="false" title="Focus tours: fade shading so the lines stand out"><i data-icon="focus"></i><span>Focus</span></button>
+    <button id="find-btn" class="map-btn" aria-expanded="false" aria-controls="bc-search" aria-label="Search places" title="Search places"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
   </header>
+  <div id="bc-search" class="bc-search" hidden><div data-search data-placeholder="Search a peak, pass or resort"></div></div>
 
   <!-- the map's colour keys, on the map itself -->
   <div id="map-key" class="map-key" aria-label="Map key">
     <div id="legend" class="key-row"></div>
+    <button id="key-btn" class="key-btn" aria-expanded="false" aria-controls="key-list">What's on the map</button>
+    <div id="key-list" class="key-row key-list" hidden></div>
     <div id="ates-key" class="key-row" hidden><span><i style="background:#3fa34d"></i>Simple</span><span><i style="background:#2f6fdb"></i>Challenging</span><span><i style="background:#19191c;outline:1px solid #666"></i>Complex</span><span><i style="background:#d0021b"></i>Extreme</span></div>
     <div id="runout-key" class="key-row" hidden><span><i style="background:#c43250"></i>Start zone</span><span><i style="background:#f08a24"></i>Typical reach</span><span><i style="background:#ffd682"></i>Big-event reach</span></div>
   </div>
@@ -152,6 +156,7 @@
   <script src="snow.js"></script>
   <script src="forecast-data.js"></script>
   <script src="avalanche.js"></script>
+  <script src="search.js"></script>
   <script src="app.js"></script>
   <script src="risk.js"></script>
 </body>

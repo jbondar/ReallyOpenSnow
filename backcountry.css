@@ -22,7 +22,8 @@ a.map-btn { padding: 0; width: 48px; }
 .avy-btn { padding: 0 6px 0 14px; cursor: pointer; white-space: nowrap; min-width: 0; }
 .avy-btn b { padding: 7px 10px; border-radius: var(--r-pill); background: var(--surface-3); font-size: var(--fs-sm); }
 .avy-btn-label { font-weight: 700; }
-@media (max-width: 380px) {
+/* a phone: Focus as an icon and the rating under a small label, so the search button fits too */
+@media (max-width: 480px) {
   .focus-btn span { display: none; }
   /* too narrow for "Avalanche" beside the rating: a small label above it instead */
   .avy-btn { flex-direction: column; gap: 2px; padding: 0 12px; }
@@ -369,3 +370,34 @@ html.avy-open .tabbar { visibility: hidden; }
 .hz.ok { border-left-color: var(--green); } .hz.warn { border-left-color: var(--orange); } .hz.bad { border-left-color: var(--red); } .hz.info { border-left-color: var(--accent); }
 .offline-row .cta.saved { color: var(--green); }
 .offline-row .cta i { display: grid; }
+
+/* ---------- search: a bar under the top bar (search.js); the map flies to the place picked ---------- */
+.bc-search { position: absolute; z-index: 6; top: calc(env(safe-area-inset-top) + 66px); left: 10px; right: 66px; max-width: 520px; }
+.bc-search[hidden] { display: none; }
+.bc-search .search-field { background: var(--panel); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: var(--shadow); }
+#find-btn[aria-expanded="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+
+/* ---------- the key: shading strip with its title, and what each line, outline and pin is ---------- */
+.key-t { align-self: center; margin-right: 8px; font-size: 10px; line-height: 1.1; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.key-btn { pointer-events: auto; height: 30px; padding: 0 12px; border-radius: var(--r-pill); background: var(--panel); border: 1px solid var(--line); color: var(--text); font: 700 12px/1 inherit; font-family: inherit; box-shadow: var(--shadow); backdrop-filter: blur(12px); cursor: pointer; }
+.key-btn[aria-expanded="true"] { color: var(--muted); }
+.key-list { flex-direction: column; align-items: flex-start; gap: 5px; padding: 8px 10px; font-size: 12px; font-weight: 600; }
+.key-list span { gap: 8px; }
+.key-list i { flex: none; }
+.key-list .sw-line { width: 18px; height: 4px; border-radius: 2px; }
+.key-list .sw-pin { width: 13px; height: 13px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: #2ee6ff; border: 2px solid #06121c; }
+.key-list .sw-box { width: 14px; height: 11px; border: 1.5px solid; border-radius: 2px; }
+.key-list .sw-dash { width: 18px; height: 0; border-top: 2px dashed #5fb3ff; border-radius: 0; }
+.key-list .sw-tap { width: 18px; height: auto; font-style: normal; text-align: center; }
+.key-list .am-mono { width: 18px; height: 18px; font-size: 8px; border-radius: 5px; }
+
+/* ---------- tap anywhere: what's there ---------- */
+.id-pop .maplibregl-popup-content { display: grid; gap: 4px; font-size: 13px; line-height: 1.35; }
+.id-pop b:first-child { font-size: 15px; }
+.id-chip { display: inline-block; padding: 0 6px; border-radius: 6px; font-style: normal; font-weight: 700; }
+.id-acts { display: flex; gap: 6px; margin-top: 4px; }
+.id-act { flex: 1; min-height: 36px; display: grid; place-items: center; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--surface-3); color: var(--text); font: 700 13px/1 inherit; font-family: inherit; text-decoration: none; cursor: pointer; }
+.id-act:first-child { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+
+/* the scale reads as part of the map's controls, not as another label on it */
+.maplibregl-ctrl-scale { border-radius: 6px; font-size: 10px; opacity: 0.85; }
