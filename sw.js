@@ -15,7 +15,8 @@ const SHELL = [
   './', 'index.html', 'home.css', 'backcountry.html', 'backcountry.css', 'app.css', 'app.js', 'dem.js', 'tile-worker.js',
   'risk.js', 'avalanche.js', 'forecast.html', 'forecast.css', 'forecast.js', 'forecast-data.js', 'snow.js',
   'snowbars.js', 'theme.js', 'resorts.html', 'resorts.css', 'resorts.js', 'data/resorts.json', 'search.js', 'home.js',
-  'resorts', 'forecast', 'backcountry', 'scorecard',   // the short addresses the links use
+  'settings.html', 'settings.css', 'settings.js',
+  'resorts', 'forecast', 'backcountry', 'scorecard', 'settings',   // the short addresses the links use
   'scorecard.html', 'scorecard.js', 'badge.svg', 'alta-mountain.svg', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png',
   'data/alta_calibration.json', 'data/snowbird_calibration.json', 'data/brighton_calibration.json', 'data/solitude_calibration.json', 'data/palisades_calibration.json',
   'data/avalanche_paths.geojson', 'data/uac_zones.geojson', 'data/uac_routes.json',

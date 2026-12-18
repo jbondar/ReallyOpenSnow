@@ -1,118 +1,54 @@
-/* Home: the launcher. Two tiles, Resorts and Backcountry, filling the screen, and Forecast Accuracy as a
-   small radar in the corner. Builds on app.css. */
-.home { min-height: 100dvh; overflow-x: hidden; }
-.launch {
-  min-height: 100dvh; max-width: 760px; margin: 0 auto; box-sizing: border-box;
-  display: grid; grid-template-rows: repeat(2, minmax(150px, 1fr)) auto; gap: 14px;
-  padding: calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 14px);
-}
-.tile {
-  position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: flex-end; gap: var(--sp-3);
-  padding: 24px; border-radius: 30px; color: #fff; text-decoration: none; -webkit-tap-highlight-color: transparent;
-  box-shadow: 0 22px 50px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.22);
-  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.18s;
-  animation: tile-in 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-.tile:nth-child(2) { animation-delay: 0.07s; }
-.tile:hover { box-shadow: 0 26px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.28); }
-.tile:active { transform: scale(0.975); }
-.tile:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
-@keyframes tile-in { from { opacity: 0; transform: translateY(18px) scale(0.98); } }
-@media (prefers-reduced-motion: reduce) { .tile { animation: none; transition: none; } }
+/* Home: search, the home forecast and your places, then the sections as plain cards. Builds on app.css. */
+.home-main { max-width: 760px; margin: 0 auto; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4);
+  padding: calc(env(safe-area-inset-top) + var(--sp-4)) var(--sp-4) calc(var(--nav-space) + var(--sp-4)); }
+.home-brand { display: flex; align-items: center; gap: 10px; font-family: var(--font-display); font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+.home-brand img { border-radius: 8px; }
+.home-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); align-content: start; min-width: 0; }
 
-.tile.resorts { background: radial-gradient(120% 95% at 100% 0%, rgba(125, 200, 255, 0.85) 0%, rgba(125, 200, 255, 0) 55%), linear-gradient(155deg, #0a2f63 0%, #1458b8 55%, #2a8be8 100%); }
-.tile.backcountry { background: radial-gradient(120% 95% at 100% 0%, rgba(120, 236, 190, 0.8) 0%, rgba(120, 236, 190, 0) 55%), linear-gradient(155deg, #04352a 0%, #0a7352 55%, #17a673 100%); }
-
-/* the Wasatch skyline, two layers, along the bottom of each tile */
-.ridge { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 68%; z-index: -1; }
-.ridge path:first-child { fill: rgba(255, 255, 255, 0.12); }
-.ridge path:last-child { fill: rgba(0, 0, 0, 0.22); }
-
-/* Resorts and Backcountry: Matt's photos (logos/ is live-only), darkened toward the title. Resorts has
-   the Alta mountain sticker stuck on at a tilt; Backcountry the Cottonwood Canyons seal, see-through */
-.tile-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 45%; z-index: -2; }
-.tile-photo.bc { object-position: 80% 50%; }   /* keeps the skier in frame on narrow and tall tiles */
-.tile.photo .ridge { display: none; }
-.tile.photo::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: linear-gradient(180deg, rgba(4, 10, 20, 0.18) 0%, rgba(4, 10, 20, 0) 30%, rgba(4, 10, 20, 0) 50%, rgba(4, 10, 20, 0.62) 100%); }
-.tile.photo .tile-title { text-shadow: 0 2px 16px rgba(0, 0, 0, 0.6); }
-.tile.photo .go, .tile.photo .glyph { background: rgba(6, 14, 26, 0.34); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
-.sticker {
-  position: absolute; pointer-events: none; width: auto;
-  filter: drop-shadow(0 12px 20px rgba(0, 0, 0, 0.45)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.3));
-  transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-.sticker.mtn { top: 8%; right: 4%; width: min(62%, 320px); height: auto; transform: rotate(4deg); }
-.tile:hover .sticker.mtn { transform: rotate(1deg) translateY(-4px) scale(1.03); }
-.seal { position: absolute; top: 9%; left: 50%; height: min(62%, 230px); width: auto; transform: translateX(-38%); opacity: 0.62; pointer-events: none; transition: opacity 0.25s; }
-.tile:hover .seal { opacity: 0.8; }
-@media (prefers-reduced-motion: reduce) { .sticker, .seal { transition: none; } }
-
-.glyph {
-  position: absolute; top: 20px; left: 22px; width: 54px; height: 54px; border-radius: 18px; display: grid; place-items: center;
-  background: rgba(255, 255, 255, 0.16); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
-  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-}
-.glyph i, .go i { display: grid; }
-.glyph svg { width: 30px; height: 30px; }
-.tile-title { flex: 1; min-width: 0; font-family: var(--font-display); font-size: clamp(30px, 8.6vw, 44px); font-weight: 800; line-height: 1.02; letter-spacing: -0.035em; text-shadow: 0 2px 18px rgba(0, 0, 0, 0.25); }
-.go { flex: 0 0 46px; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, 0.2); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3); }
-.go svg { width: 22px; height: 22px; stroke-width: 2.6; }
-.tile svg:not(.ridge) { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-
-/* each tile's title turns into its page's title on the way in */
-.tile.resorts .tile-title { view-transition-name: title-resorts; }
-.tile.backcountry .tile-title { view-transition-name: title-backcountry; }
-
-@media (min-width: 820px) and (min-aspect-ratio: 4/3) {
-  .launch { max-width: 1180px; grid-template-rows: none; grid-template-columns: repeat(2, 1fr); align-content: center; min-height: 100dvh; }
-  .tile { min-height: min(68dvh, 560px); }
-  .radar-link { grid-column: 1 / -1; }
-}
-
-/* Forecast Accuracy: a small glass radar in the corner, like the tiles' round buttons, its beam sweeping */
-.radar-link {
-  position: relative; justify-self: end; width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; overflow: hidden;
-  color: #cfe8ff; -webkit-tap-highlight-color: transparent;
-  background: radial-gradient(circle, rgba(108, 182, 255, 0.16), rgba(108, 182, 255, 0.04) 70%), rgba(255, 255, 255, 0.08);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), inset 0 0 0 1px rgba(108, 182, 255, 0.35), 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 18px rgba(108, 182, 255, 0.25);
-  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
-  animation: tile-in 0.7s 0.14s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-.radar-link::before { content: ""; position: absolute; inset: 4px; border-radius: 50%; pointer-events: none;
-  background: conic-gradient(from 0deg, rgba(108, 182, 255, 0) 0deg 270deg, rgba(108, 182, 255, 0.55) 358deg, rgba(190, 228, 255, 0.9) 360deg); animation: radar-sweep 4s linear infinite; }
-.radar-link svg { position: relative; width: 44px; height: 44px; fill: none; stroke: currentColor; stroke-width: 1.1; stroke-opacity: 0.55; }
-.radar-link .blip { fill: #bfe6ff; stroke: none; animation: radar-blip 4s linear infinite; }
-.radar-link:active { transform: scale(0.94); }
-.radar-link:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
-@keyframes radar-sweep { to { transform: rotate(360deg); } }
-@keyframes radar-blip { 0%, 9.5% { opacity: 0.15; } 10.5% { opacity: 1; } 50%, 100% { opacity: 0.15; } }   /* lights as the beam passes it (36° round) */
-@media (prefers-reduced-motion: reduce) { .radar-link, .radar-link::before, .radar-link .blip { animation: none; } }
-
-/* Search and the home forecast, above the tiles. The tiles still fill what is left of the screen. */
-.home { display: flex; flex-direction: column; min-height: 100dvh; }
-.home .launch { min-height: 0; flex: 1; padding-top: 0; width: 100%; }
-.home-top { width: 100%; max-width: 760px; margin: 0 auto; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); padding: calc(env(safe-area-inset-top) + 14px) 14px 14px; }
-.home-fc { min-width: 0; overflow: hidden; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--sp-3) var(--sp-4); box-shadow: var(--card-shine); }
+.home-fc { min-width: 0; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); }
 .home-fc:empty { display: none; }
 .home-link { display: flex; align-items: center; gap: var(--sp-3); color: var(--text); text-decoration: none; margin-bottom: var(--sp-2); }
 .home-name { flex: 1; min-width: 0; display: grid; }
 .home-name b { font-family: var(--font-display); font-size: var(--fs-xl); font-weight: 800; letter-spacing: -0.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-name small { color: var(--muted); font-size: var(--fs-xs); }
-.home-link .go { flex: 0 0 36px; width: 36px; height: 36px; background: var(--surface-3); }
-.home-link .go svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.home-link .go { flex: 0 0 34px; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-3); }
+.home-link .go svg, .tile-go svg { width: 18px; height: 18px; }
 .home-hint { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
-.home-hint svg { width: 16px; height: 16px; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 2; }
+.home-hint svg { width: 16px; height: 16px; vertical-align: -3px; }
 
-/* A phone: the home forecast is the main thing, so Resorts and Backcountry sit side by side below it,
-   shorter, and the page scrolls if it must instead of squeezing everything onto one screen */
-@media (max-width: 819px), (max-aspect-ratio: 4/3) {
-  .home .launch { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(150px, 30dvh) auto; gap: 12px; }
-  .home .tile { padding: 16px; border-radius: 24px; }
-  .home .glyph { top: 14px; left: 14px; width: 44px; height: 44px; border-radius: 14px; }
-  .home .glyph svg { width: 24px; height: 24px; }
-  .home .tile-title { font-size: clamp(20px, 5.6vw, 30px); }
-  .home .tile .go { display: none; }
-  .home .sticker.mtn { width: 70%; top: 6%; }
-  .home .radar-link { grid-column: 1 / -1; }
+/* Your places: starred resorts and saved spots, one row each */
+.home-places { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--sp-2) 0; }
+.home-places h2 { display: flex; align-items: baseline; justify-content: space-between; margin: 0; padding: var(--sp-2) var(--sp-4); font-size: var(--fs-sm); font-weight: 750; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.home-places h2 a { color: var(--accent); text-transform: none; letter-spacing: 0; font-weight: 650; text-decoration: none; }
+.place-row { display: flex; align-items: center; gap: var(--sp-3); padding: 10px var(--sp-4); color: var(--text); text-decoration: none; border-top: 1px solid var(--line); }
+.place-row:hover { background: var(--surface-3); }
+.place-row b { flex: 1; min-width: 0; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place-row small { color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
+.place-row svg { width: 16px; height: 16px; color: var(--faint); flex: none; }
+
+/* The sections: plain cards with an icon, a name and what's there */
+.launch { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); align-content: start; }
+.tile { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--surface-2); border: 1px solid var(--line);
+  color: var(--text); text-decoration: none; transition: border-color 0.15s, background-color 0.15s; -webkit-tap-highlight-color: transparent; }
+.tile:hover { border-color: var(--line-strong); background: var(--surface-3); }
+.tile:active { transform: scale(0.99); }
+.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tile-ico { flex: 0 0 42px; width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; background: rgba(108, 182, 255, 0.14); color: var(--accent); }
+.tile-ico.bc { background: rgba(23, 166, 115, 0.16); color: #3fd39b; }
+.tile-ico.acc { background: rgba(240, 138, 36, 0.14); color: #f5a24b; }
+.tile-ico.set { background: var(--surface-3); color: var(--muted); }
+.tile-ico i { display: grid; }
+.tile-ico svg { width: 22px; height: 22px; }
+.tile-txt { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.tile-txt b { font-size: var(--fs-md, 16px); font-weight: 750; }
+.tile-txt small { color: var(--muted); font-size: var(--fs-xs); line-height: 1.35; }
+.tile-go { display: grid; color: var(--faint); }
+:root[data-theme="glare"] .tile-ico { background: #e9edf2; }
+
+/* A wide screen: the forecast and your places on the left, the sections down the right */
+@media (min-width: 1100px) {
+  .home-main { max-width: 1320px; grid-template-columns: minmax(0, 1fr) 360px; grid-template-areas: "brand brand" "col launch"; column-gap: var(--sp-6, 32px); padding: 28px 36px 36px; }
+  .home-brand { grid-area: brand; }
+  .home-col { grid-area: col; }
+  .launch { grid-area: launch; position: sticky; top: 28px; }
 }

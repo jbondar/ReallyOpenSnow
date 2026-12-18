@@ -716,27 +716,7 @@ $('sethome').addEventListener('click', () => {
 });
 // Powder alerts (worker/alerts.js): this phone is told when a followed place shows at least `min`
 // inches in the next 48 hours. The followed places and amount are kept here and sent whole on each change.
-const ALERTS_KEY = 'wbca.alerts';
-const alertCfg = () => lstore.get(ALERTS_KEY, { min: 6, places: [] });
 const following = () => alertCfg().places.some(p => p.id === R?.id);
-const pushOK = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-const b64uToBytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0));
-async function pushSubscription(create) {
-  const reg = await navigator.serviceWorker.ready;
-  let sub = await reg.pushManager.getSubscription();
-  if (!sub && create) {
-    const { key } = await getJSON('api/push/key');
-    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(key) });
-  }
-  return sub;
-}
-async function sendAlertCfg(cfg) {
-  const sub = await pushSubscription(cfg.places.length > 0);
-  if (!sub) return;
-  const r = await fetch('api/push/subscribe', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sub: sub.toJSON(), ...cfg }) }).then(r => r.json());
-  if (r.error) throw new Error(r.error);
-  if (!cfg.places.length) await sub.unsubscribe().catch(() => {});
-}
 function renderAlerts(msg) {
   const on = following();
   $('alertbtn').classList.toggle('on', on);

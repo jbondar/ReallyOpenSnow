@@ -1,11 +1,12 @@
-// Home page: search any place (search.js), and the home forecast, chosen with the ⌂ button on any
-// forecast page, as a card with its next 15 days (snowbars.js) above the Resorts and Backcountry tiles.
+// Home page: search any place (search.js); the home forecast, chosen with the ⌂ button on any forecast
+// page or in Settings, as a card with its next 15 days (snowbars.js); and your places, the starred
+// resorts and saved spots, each a link to its forecast.
+const homeEsc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 (async () => {
-  const box = document.getElementById('home-fc');
-  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const box = document.getElementById('home-fc'), esc = homeEsc;
   const id = homeId();
   if (!id) {
-    box.innerHTML = `<p class="home-hint">Search a place or open a resort, then tap ${ICON.home} to see its forecast here first.</p>`;
+    box.innerHTML = `<p class="home-hint">No home forecast yet. Search a place or open a resort and tap ${ICON.home}, or pick one in <a href="settings#home">Settings</a>.</p>`;
     return;
   }
   let r;
@@ -15,4 +16,17 @@
   box.innerHTML = head + '<div class="skeleton" style="height:180px"></div>';
   try { draw(await fetchAll(false, r.id, draw)); }
   catch (e) { if (!box.querySelector('.st-scroll')) box.innerHTML = head + `<p class="home-hint">Forecast unavailable: ${esc(e.message)}</p>`; }
+})();
+(async () => {
+  const el = document.getElementById('home-places'), esc = homeEsc;
+  let favIds = [];
+  try { favIds = JSON.parse(localStorage.getItem('wbca.favResorts')) || []; } catch { /* none */ }
+  const resorts = favIds.length ? await loadResorts().catch(() => []) : [];
+  const rows = [
+    ...favIds.map(id => resorts.find(r => r.id === id)).filter(Boolean).map(r => ({ href: forecastHref(r), name: r.name, sub: r.canyon || 'Resort' })),
+    ...savedSpots().map(sp => ({ href: spotHref(sp), name: sp.name || sp.id, sub: [sp.ft ? `${Math.round(sp.ft).toLocaleString('en-US')} ft` : '', sp.area].filter(Boolean).join(' · ') || 'Spot' })),
+  ];
+  if (!rows.length) return;
+  el.innerHTML = `<h2>Your places <a href="settings#places">Edit</a></h2>` + rows.map(p => `<a class="place-row" href="${esc(p.href)}"><b>${esc(p.name)}</b><small>${esc(p.sub)}</small>${ICON.chev}</a>`).join('');
+  el.hidden = false;
 })();

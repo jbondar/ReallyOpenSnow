@@ -6,10 +6,17 @@
   <meta name="theme-color" content="#05080d">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="BC Atlas">
-  <title>Wasatch BC Atlas</title>
+  <meta name="apple-mobile-web-app-title" content="ReallyOpenSnow">
+  <title>ReallyOpenSnow</title>
+  <meta name="description" content="Open snow forecasts for ski resorts and any backcountry spot, avalanche danger from every US center, and a 3D terrain map. Every number linked to its source.">
+  <meta property="og:site_name" content="ReallyOpenSnow">
+  <meta property="og:title" content="ReallyOpenSnow">
+  <meta property="og:description" content="Open snow forecasts for ski resorts and any backcountry spot, avalanche danger from every US center, and a 3D terrain map. Every number linked to its source.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="https://snow.jakebondar.com/icon-512.png">
+  <meta name="twitter:card" content="summary">
   <link rel="icon" href="badge.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="logos/app-icon-180.png">
+  <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="manifest" href="manifest.webmanifest">
   <style>@view-transition{navigation:auto}</style>
   <script src="theme.js"></script>
@@ -17,33 +24,22 @@
   <link rel="stylesheet" href="resorts.css">
   <link rel="stylesheet" href="home.css">
 </head>
-<body class="page home">
-  <h1 class="sr-only">Wasatch BC Atlas</h1>
-  <section class="home-top" aria-label="Search and home forecast">
-    <div data-search></div>
-    <div class="home-fc rcard nx" id="home-fc"></div>
-  </section>
-  <nav class="launch" aria-label="Sections">
-    <a href="resorts" class="tile resorts photo">
-      <img class="tile-photo" src="logos/tile-resorts-photo.webp" alt="" decoding="async" onerror="this.parentNode.classList.remove('photo'); this.remove()">
-      <svg class="ridge" viewBox="0 0 400 200" preserveAspectRatio="none" aria-hidden="true"><path d="M0 118 42 92l30 15 40-42 38 32 42-44 38 38 42-50 38 42 40-18 50 30v105H0z"/><path d="M0 160l52-30 38 20 50-36 50 30 50-26 50 32 50-26 60 28v48H0z"/></svg>
-      <img class="sticker mtn" src="logos/tile-alta-sticker.png" alt="" width="720" height="323" decoding="async" onerror="this.remove()">
-      <span class="glyph"><i data-icon="lift"></i></span>
-      <span class="tile-title">Resorts</span>
-      <span class="go"><i data-icon="chev"></i></span>
-    </a>
-    <a href="backcountry" class="tile backcountry photo">
-      <img class="tile-photo bc" src="logos/tile-backcountry-photo.webp" alt="" decoding="async" onerror="this.parentNode.classList.remove('photo'); this.remove()">
-      <svg class="ridge" viewBox="0 0 400 200" preserveAspectRatio="none" aria-hidden="true"><path d="M0 110 50 80l26 18 46-50 36 34 40-30 44 44 40-56 44 40 34-12 40 26v106H0z"/><path d="M0 158l46-24 42 22 48-40 46 30 54-30 46 34 52-28 66 34v44H0z"/></svg>
-      <img class="seal" src="logos/tile-cottonwood.png" alt="" width="447" height="447" decoding="async" onerror="this.remove()">
-      <span class="glyph"><i data-icon="mountain"></i></span>
-      <span class="tile-title">Backcountry</span>
-      <span class="go"><i data-icon="chev"></i></span>
-    </a>
-    <a href="scorecard" class="radar-link" aria-label="Forecast accuracy" title="Forecast accuracy">
-      <svg viewBox="-28 -28 56 56" aria-hidden="true"><circle r="7"/><circle r="14"/><circle r="21"/><path d="M-25 0H25M0 -25V25"/><circle class="blip" cx="8" cy="-11" r="2.2"/></svg>
-    </a>
-  </nav>
+<body class="page home" data-sec="home">
+  <h1 class="sr-only">ReallyOpenSnow</h1>
+  <main class="home-main">
+    <header class="home-brand"><img src="badge.svg" alt="" width="30" height="30"><span>ReallyOpenSnow</span></header>
+    <div class="home-col">
+      <div data-search></div>
+      <section class="home-fc rcard nx" id="home-fc" aria-label="Home forecast"></section>
+      <section class="home-places" id="home-places" aria-label="Your places" hidden></section>
+    </div>
+    <nav class="launch" aria-label="Sections">
+      <a href="resorts" class="tile"><span class="tile-ico"><i data-icon="lift"></i></span><span class="tile-txt"><b>Resorts</b><small>15-day snow forecasts from several weather models, scored against what fell</small></span><i class="tile-go" data-icon="chev"></i></a>
+      <a href="backcountry" class="tile"><span class="tile-ico bc"><i data-icon="mountain"></i></span><span class="tile-txt"><b>Backcountry map</b><small>Avalanche danger from every US center, slope angle, terrain class, tours, radar and snow stations</small></span><i class="tile-go" data-icon="chev"></i></a>
+      <a href="scorecard" class="tile"><span class="tile-ico acc"><i data-icon="target"></i></span><span class="tile-txt"><b>Forecast accuracy</b><small>Each morning's forecast checked against what actually fell</small></span><i class="tile-go" data-icon="chev"></i></a>
+      <a href="settings" class="tile"><span class="tile-ico set"><i data-icon="gear"></i></span><span class="tile-txt"><b>Settings</b><small>Home forecast, saved places, powder alerts, offline maps</small></span><i class="tile-go" data-icon="chev"></i></a>
+    </nav>
+  </main>
   <script src="snow.js"></script>
   <script src="forecast-data.js"></script>
   <script src="snowbars.js"></script>

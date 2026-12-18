@@ -42,6 +42,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === '/sw.js') return stampedServiceWorker(request, env);
+    if (url.pathname === '/forecast') return namedForecastPage(request, env, url);
     if (url.pathname === '/api/scorecard') {
       const rid = url.searchParams.get('r') || 'alta';
       if (rid !== 'alta' && !SCORED.includes(rid)) return json({ error: 'unknown resort' });
@@ -122,6 +123,32 @@ export default {
     ctx.waitUntil(nightly(env));
   },
 };
+
+// A link to a forecast, pasted into a message, previews with the place's name: link previewers don't run
+// the page's script, so the worker writes the name into the title and Open Graph tags
+async function namedForecastPage(request, env, url) {
+  const page = await env.ASSETS.fetch(request);
+  if (!page.ok || !(page.headers.get('content-type') || '').includes('text/html')) return page;
+  const id = url.searchParams.get('r') || '';
+  let name = null;
+  if (id.startsWith('@')) name = (url.searchParams.get('n') || '').slice(0, 80) || null;
+  else if (id) {
+    try {
+      const all = await env.ASSETS.fetch(new Request(new URL('/data/resorts.json', url))).then(r => r.json());
+      name = all.resorts.find(r => r.id === id)?.name || null;
+    } catch { /* falls back to the page's own title */ }
+  }
+  if (!name) return page;
+  const title = `${name} Snow Forecast · ReallyOpenSnow`;
+  const desc = `${name}: 15-day snow forecast, hour by hour, cams, local reports and the avalanche forecast, each linked to its source.`;
+  const set = (attr, value) => ({ element(el) { el.setAttribute(attr, value); } });
+  return new HTMLRewriter()
+    .on('title', { element(el) { el.setInnerContent(title); } })
+    .on('meta[property="og:title"]', set('content', title))
+    .on('meta[property="og:description"]', set('content', desc))
+    .on('meta[name="description"]', set('content', desc))
+    .transform(page);
+}
 
 // The offline copy (sw.js) serves the app's files from its own cache without asking the network, so
 // each deploy must give that cache a new name: the deploy's version id goes on the end of CACHE.

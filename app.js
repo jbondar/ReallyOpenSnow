@@ -1,4 +1,4 @@
-/* Wasatch BC Atlas — MapLibre GL 5.24
+/* ReallyOpenSnow backcountry map — MapLibre GL 5.24
  * Every number shown comes from a cited source: AWS Terrain Tiles (USGS 3DEP)
  * for elevation, slope and aspect; UGRC/SGID for avalanche paths and zones;
  * UAC route pages for route ratings.
@@ -472,6 +472,7 @@ function bindUI() {
 
   bindMenu();
   bindKey();
+  bindTrackpad();
   bindSearch();
 
   // base map, shading and layers: the menu's option rows
@@ -945,11 +946,14 @@ function renderKeyList() {
   const el = document.getElementById('key-list');
   if (!el) return;
   const on = id => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none';
+  // only what's actually drawn in this view, not every layer that's switched on somewhere
+  const seen = id => on(id) && map.queryRenderedFeatures({ layers: [id] }).length > 0;
+  const fine = matchMedia('(pointer: fine)').matches;
   const rows = [
-    on('tours-line') && ['<i class="sw-line" style="background:#2ee6ff"></i>', 'Ski tours (tap one for its card)'],
-    on('tours-pin') && ['<i class="sw-pin"></i>', 'Tour objective'],
+    seen('tours-line') && ['<i class="sw-line" style="background:#2ee6ff"></i>', 'Ski tours (tap one for its card)'],
+    seen('tours-pin') && ['<i class="sw-pin"></i>', 'Tour objective'],
     state.route?.length > 1 && ['<i class="sw-line" style="background:#ffcf4a"></i>', 'Your picked tour'],
-    on('avy-line') && ['<i class="sw-box" style="border-color:#ff3b6b;background:rgba(255,59,107,.18)"></i>', 'Avalanche paths (1989 survey; tap one)'],
+    seen('avy-line') && ['<i class="sw-box" style="border-color:#ff3b6b;background:rgba(255,59,107,.18)"></i>', `Avalanche paths: ${[...new Set(map.queryRenderedFeatures({ layers: ['avy-line'] }).map(f => f.properties.src || 'sgid'))].map(k => AVY_PATH_SRC[k] || k).join('; ')} (tap one)`],
     (on('ates') || on('runout') || state.mode === 'safe') && (() => {
       const c = map.getCenter(), r = runoutRegionAt(c.lng, c.lat);
       return ['<i class="sw-tap">◬</i>', r ? `Terrain class and runout: ${r[0]} (AutoATES method, modelled, not field-checked)`
@@ -961,11 +965,34 @@ function renderKeyList() {
     on('snotel-pt') && ['<i class="sw-ramp" style="background:linear-gradient(90deg,#8796a8,#9ecbff,#3d7bff,#b04bff)"></i>', `SNOTEL stations: depth, and new snow in 3 days (0, 1", 6", 12"+)${wx.snotelDate ? `, readings of ${new Date(wx.snotelDate + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ''}; tap one`],
     on('sun') && wx.sun && ['<i class="sw-ramp" style="background:linear-gradient(90deg,#0c1a3c,#5a6270,#ffd27a)"></i>', wx.sun.alt > 0 ? `Sun at ${fmtTime(wx.sun.at)}: ${Math.round(wx.sun.alt)}° up from the ${ASPECTS[sectorOf(wx.sun.az)]}; bright = facing it (ridges' shadows not drawn)` : `Sun down at ${fmtTime(wx.sun.at)}`],
     on('snowdepth') && ['<i class="sw-ramp" style="background:linear-gradient(90deg,#abc1bf,#63a9cb,#3c3fc2,#7d01bb,#b404b1,#8b4545)"></i>', 'Snow depth: 2", 10", 3 ft, 8 ft, 16 ft+ (NOAA NOHRSC model, daily, ~1 km)'],
-    document.querySelector('.alta-marker') && ['<b class="am-mono">AL</b>', 'Alta: snow forecast, next 5 days (tap)'],
+    document.querySelector('.alta-marker') && map.getBounds().contains([POINT.lon, POINT.lat]) && ['<b class="am-mono">AL</b>', 'Alta: snow forecast, next 5 days (tap)'],
     on('track-line') && map.querySourceFeatures('track').length > 0 && ['<i class="sw-line" style="background:#ff5a5a"></i>', 'Your recorded track'],
-    ['<i class="sw-tap">☝</i>', 'Tap anywhere: height, slope, aspect, zone'],
+    ['<i class="sw-tap">☝</i>', `${fine ? 'Click' : 'Tap'} anywhere: height, slope, aspect, zone`],
+    fine && ['<i class="sw-tap">⟲</i>', 'Rotate: Shift + scroll, or right-drag · Tilt: Alt/⌥ + scroll · Mac Safari: twist'],
   ].filter(Boolean);
   el.innerHTML = rows.map(([sw, t]) => `<span>${sw}${t}</span>`).join('');
+}
+// Where each avalanche-path outline comes from, by the feature's src (Utah's have none: SGID)
+const AVY_PATH_SRC = { sgid: 'Utah SGID, 1989 survey' };
+// Rotating and tilting with a Mac trackpad: browsers don't hand a two-finger twist to web pages
+// (Safari alone, as its own gesture events), so Shift + scroll rotates and Alt/Option + scroll tilts,
+// in any browser; in Safari a twist rotates too. Plain scroll and pinch still zoom.
+function bindTrackpad() {
+  const host = map.getContainer().parentElement;
+  host.addEventListener('wheel', e => {
+    if (!e.shiftKey && !e.altKey) return;
+    e.preventDefault(); e.stopPropagation();
+    // Shift turns a vertical wheel into a horizontal one in some browsers: take whichever moved
+    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    const k = e.deltaMode === 1 ? 16 : 1;
+    if (e.shiftKey) map.setBearing(map.getBearing() + d * k * 0.25);
+    else map.setPitch(Math.max(0, Math.min(map.getMaxPitch(), map.getPitch() - d * k * 0.15)));
+  }, { capture: true, passive: false });
+  let b0 = null;
+  host.addEventListener('gesturestart', e => { e.preventDefault(); b0 = map.getBearing(); }, { capture: true });
+  // a pinch always twists a little: only a deliberate turn (over 6°) rotates
+  host.addEventListener('gesturechange', e => { if (b0 == null) return; e.preventDefault(); if (Math.abs(e.rotation) > 6) map.setBearing(b0 - (e.rotation - Math.sign(e.rotation) * 6)); }, { capture: true });
+  host.addEventListener('gestureend', () => { b0 = null; }, { capture: true });
 }
 function bindKey() {
   const btn = document.getElementById('key-btn'), list = document.getElementById('key-list');
@@ -973,7 +1000,9 @@ function bindKey() {
   set(store.get('keyOpen', !matchMedia('(pointer: coarse)').matches));
   btn.onclick = () => set(list.hidden);
   keyFold = () => { if (!list.hidden) set(false); };
-  map.on('idle', renderKeyList);
+  // after each move and each source that finishes loading (a busy 3D map can go a long time without 'idle')
+  let keyT = 0; const keyLater = () => { clearTimeout(keyT); keyT = setTimeout(renderKeyList, 350); };
+  map.on('idle', renderKeyList); map.on('moveend', keyLater); map.on('sourcedata', e => { if (e.isSourceLoaded) keyLater(); });
 }
 
 /* ---------- search, and tap anywhere for what's there ---------- */
