@@ -288,6 +288,7 @@ map.once('style.load', async () => {
   }
 
   addWeatherLayers();
+  addDrawLayers();
 
   const [paths, zones] = await Promise.all([
     fetch('data/avalanche_paths.geojson').then(r => r.json()),
@@ -370,6 +371,7 @@ map.on('mouseleave', 'avy-fill', () => {
 });
 
 map.on('click', e => {
+  if (draw.on) { setDraw([...draw.pts, [+e.lngLat.lng.toFixed(6), +e.lngLat.lat.toFixed(6)]]); return; }
   const tourHit = map.getLayer('tours-hit') && map.queryRenderedFeatures([[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]], { layers: ['tours-pin', 'tours-hit'] })[0];
   if (tourHit) { selectTour(tourHit.properties.id); return; }
   const feats = map.queryRenderedFeatures(e.point, { layers: ['avy-fill', 'zones-line'].filter(l => map.getLayer(l) && map.getLayoutProperty(l, 'visibility') !== 'none') });
@@ -599,6 +601,158 @@ function bindSheet() {
   const tEnd = e => { if (t?.mode === 'sheet') end(e.changedTouches[0].clientY); t = null; };
   sheet.addEventListener('touchend', tEnd);
   sheet.addEventListener('touchcancel', tEnd);
+}
+
+/* ---------- draw a route (also the measure tool), and GPX in and out ---------- */
+// Tap to add points; the bar shows distance, gain and loss, time at your pace, the steepest slope and
+// how much is 30°+, from the same elevation data as the shading (every 15 m along the line).
+const draw = { on: false, pts: store.get('draw', []), name: store.get('drawName', ''), seq: 0, st: null };
+const drawGeoJSON = () => ({ type: 'FeatureCollection', features: [
+  ...(draw.pts.length > 1 ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: draw.pts }, properties: {} }] : []),
+  // every point while drawing (up to 80), otherwise the two ends
+  ...draw.pts.map((p, i) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: p }, properties: { end: i === 0 || i === draw.pts.length - 1 } }))
+    .filter(f => (draw.on && draw.pts.length <= 80) || f.properties.end),
+] });
+function addDrawLayers() {
+  map.addSource('draw', { type: 'geojson', data: drawGeoJSON() });
+  map.addLayer({ id: 'draw-casing', type: 'line', source: 'draw', filter: ['==', '$type', 'LineString'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#0b0f14', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 6, 15, 10] } });
+  map.addLayer({ id: 'draw-line', type: 'line', source: 'draw', filter: ['==', '$type', 'LineString'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#ff9f1c', 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3, 15, 5] } });
+  map.addLayer({ id: 'draw-pt', type: 'circle', source: 'draw', filter: ['==', '$type', 'Point'], paint: { 'circle-radius': ['case', ['get', 'end'], 6, 4.5], 'circle-color': '#ffffff', 'circle-stroke-color': '#ff9f1c', 'circle-stroke-width': 2.5 } });
+  document.getElementById('draw-row').onclick = () => { closeMenu(); drawMode(true); };
+  const file = document.getElementById('gpx-file');
+  document.getElementById('gpx-row').onclick = () => file.click();
+  file.onchange = async () => {
+    const f = file.files[0]; file.value = '';
+    if (!f) return;
+    closeMenu();
+    try {
+      if (f.size > 20e6) throw new Error('That file is over 20 MB');
+      const g = parseGpx(await f.text());
+      draw.name = g.name || f.name.replace(/\.[^.]+$/, '');
+      drawMode(false); setDraw(g.pts);
+      const b = g.pts.reduce((b, c) => [Math.min(b[0], c[0]), Math.min(b[1], c[1]), Math.max(b[2], c[0]), Math.max(b[3], c[1])], [180, 90, -180, -90]);
+      map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: { top: 110, bottom: 190, left: 30, right: 74 }, duration: 900 });
+    } catch (e) { draw.err = e.message; renderDraw(); }
+  };
+  if (draw.pts.length) renderDraw();
+}
+function setDraw(pts) {
+  draw.pts = pts; draw.err = null;
+  if (!pts.length) draw.name = '';
+  store.set('draw', pts.length <= 3000 ? pts : []); store.set('drawName', draw.name);
+  map.getSource('draw')?.setData(drawGeoJSON());
+  drawOnTop();
+  renderDraw(); drawStats();
+}
+// Over the tour lines, which load after it
+const drawOnTop = () => ['draw-casing', 'draw-line', 'draw-pt'].forEach(id => map.getLayer(id) && map.moveLayer(id));
+function drawMode(on) {
+  draw.on = on;
+  map.getCanvas().style.cursor = on ? 'crosshair' : '';
+  map.getSource('draw')?.setData(drawGeoJSON());
+  drawOnTop();
+  renderDraw();
+}
+async function drawStats() {
+  const seq = ++draw.seq;
+  if (draw.pts.length < 2) { draw.st = null; renderDraw(); return; }
+  let len = 0; for (let i = 1; i < draw.pts.length; i++) len += haversine(draw.pts[i - 1], draw.pts[i]);
+  const pts = densify(draw.pts, Math.max(15, len / 800));
+  const ss = await Promise.all(pts.map(p => sampleAt(p[0], p[1]).catch(() => null)));
+  if (seq !== draw.seq) return;
+  let dist = 0, gain = 0, loss = 0, hi = -Infinity, lo = Infinity, steep = 0, max = 0;
+  const prof = [];
+  for (let i = 0; i < pts.length; i++) {
+    const d = i ? haversine(pts[i - 1], pts[i]) : 0; dist += d;
+    const s = ss[i]; if (!s) continue;
+    const prev = ss[i - 1];
+    if (prev) { const dz = s.elev - prev.elev; if (dz > 0) gain += dz; else loss -= dz; }
+    hi = Math.max(hi, s.elev); lo = Math.min(lo, s.elev);
+    if (s.slope > max) max = s.slope;
+    if (s.slope >= 30) steep += d;
+    prof.push([dist, s.elev, s.slope]);
+  }
+  draw.st = { dist, gain, loss, hi, lo, steep, max, prof };
+  renderDraw();
+}
+function drawProfile(prof) {
+  if (prof.length < 2) return '';
+  const W = 300, H = 46, maxD = prof.at(-1)[0] || 1;
+  const es = prof.map(p => p[1]), lo = Math.min(...es), span = Math.max(Math.max(...es) - lo, 15);
+  const X = d => (d / maxD * W).toFixed(1), Y = e => (H - 3 - (e - lo) / span * (H - 6)).toFixed(1);
+  // the line coloured by slope: under 30° plain, 30°+ in the shading's colours
+  const segs = prof.slice(1).map((p, i) => {
+    const sl = p[2], c = sl < 30 ? '#ffd08a' : sl < 35 ? 'rgb(255,120,0)' : sl < 40 ? 'rgb(230,30,30)' : 'rgb(150,0,170)';
+    return `<line x1="${X(prof[i][0])}" y1="${Y(prof[i][1])}" x2="${X(p[0])}" y2="${Y(p[1])}" stroke="${c}"/>`;
+  }).join('');
+  return `<svg class="db-prof" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="Elevation profile">${segs}</svg>`;
+}
+function renderDraw() {
+  const bar = document.getElementById('draw-bar');
+  const show = draw.on || draw.pts.length > 0 || draw.err;
+  bar.hidden = !show;
+  document.getElementById('tour-mini').classList.toggle('under-draw', !!show);
+  if (!show) return;
+  const s = draw.st, pace = store.get('pace', 1000);
+  const top = draw.err ? `<span class="db-err">${esc(draw.err)}</span>`
+    : draw.pts.length < 2 ? `<span class="muted">${draw.on ? 'Tap the map to add points' : 'No route'}</span>`
+    : !s ? `<span class="muted">Measuring…</span>`
+    : `<b>${mi(s.dist)} mi</b><span>+${fmt(s.gain * FT)} ft</span><span>−${fmt(s.loss * FT)} ft</span><span>${hm(s.gain * FT / pace)}</span>`;
+  const sub = s && draw.pts.length > 1 ? `<small>${draw.name ? `${esc(draw.name)} · ` : ''}${fmt(s.lo * FT)}–${fmt(s.hi * FT)} ft · steepest ${fmt(s.max)}°${s.steep > 15 ? ` · ${mi(s.steep)} mi at 30°+` : ''}</small>` : '';
+  bar.innerHTML = `<div class="db-top">${top}</div>${sub}${s ? drawProfile(s.prof) : ''}
+    <div class="db-acts">
+      ${draw.on ? `<button data-d="undo"${draw.pts.length ? '' : ' disabled'}>Undo</button><button data-d="done" class="on">Done</button>` : `<button data-d="edit">${draw.pts.length ? 'Add points' : 'Draw'}</button>`}
+      <button data-d="gpx"${draw.pts.length > 1 ? '' : ' disabled'}>GPX</button>
+      <button data-d="clear" aria-label="Clear the route">${ICON.close}</button>
+    </div>`;
+  bar.querySelectorAll('[data-d]').forEach(b => b.onclick = async () => {
+    const d = b.dataset.d;
+    if (d === 'undo') setDraw(draw.pts.slice(0, -1));
+    else if (d === 'done') drawMode(false);
+    else if (d === 'edit') drawMode(true);
+    else if (d === 'clear') { drawMode(false); setDraw([]); }
+    else if (d === 'gpx') {
+      const eles = await Promise.all(draw.pts.map(p => sampleAt(p[0], p[1]).then(s => s?.elev ?? null).catch(() => null)));
+      exportGpx(draw.pts, draw.name || 'Route', eles);
+    }
+  });
+}
+// GPX: a track (or a route) in, thinned to a point every 20 m and at most 3,000
+function parseGpx(text) {
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) throw new Error("That file isn't GPX");
+  let els = [...doc.getElementsByTagName('trkpt')];
+  if (!els.length) els = [...doc.getElementsByTagName('rtept')];
+  if (!els.length) throw new Error('No track or route in that file');
+  const c = els.map(p => [+p.getAttribute('lon'), +p.getAttribute('lat')]).filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y) && Math.abs(x) <= 180 && Math.abs(y) <= 90);
+  if (c.length < 2) throw new Error('No track or route in that file');
+  let out = [c[0]];
+  for (const p of c.slice(1)) if (haversine(out.at(-1), p) >= 20) out.push(p);
+  if (out.at(-1) !== c.at(-1)) out.push(c.at(-1));
+  const k = Math.ceil(out.length / 3000);
+  if (k > 1) out = out.filter((_, i) => i % k === 0 || i === out.length - 1);
+  const name = (doc.getElementsByTagName('trk')[0] || doc.getElementsByTagName('rte')[0])?.getElementsByTagName('name')[0]?.textContent?.trim().slice(0, 80);
+  return { name, pts: out.map(([x, y]) => [+x.toFixed(6), +y.toFixed(6)]) };
+}
+// GPX out: shared as a file where the phone can (iPhone: Save to Files, or straight to another app), else downloaded
+async function exportGpx(pts, name, eles, times) {
+  const x = v => String(v).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]);
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="ReallyOpenSnow (snow.jakebondar.com)" xmlns="http://www.topografix.com/GPX/1/1">
+<metadata><name>${x(name)}</name></metadata>
+<trk><name>${x(name)}</name><trkseg>
+${pts.map((p, i) => `<trkpt lat="${p[1].toFixed(6)}" lon="${p[0].toFixed(6)}">${eles?.[i] != null ? `<ele>${(+eles[i]).toFixed(1)}</ele>` : ''}${times?.[i] ? `<time>${new Date(times[i]).toISOString()}</time>` : ''}</trkpt>`).join('\n')}
+</trkseg></trk>
+</gpx>
+`;
+  const file = new File([xml], `${(name || 'route').replace(/[^\w -]+/g, '').trim().replace(/\s+/g, '-') || 'route'}.gpx`, { type: 'application/gpx+xml' });
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file); a.download = file.name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 
 /* ---------- weather on the map: radar, WPC's heavy-snow chance, snow depth ---------- */
@@ -1217,6 +1371,7 @@ function bindTourCard() {
     if (act !== 'past') { shownTrip = null; baseTrack(); }
     renderCard();
   });
+  document.getElementById('tour-gpx').onclick = () => { if (state.route.length > 1) exportGpx(state.route, state.routeName || 'Tour'); };
   document.getElementById('save-offline').onclick = e => { const f = tourById(state.tourId); if (f) saveOffline(e.currentTarget, f.properties, f); };
 }
 function renderCard() {
@@ -1414,7 +1569,7 @@ function renderPast(p) {
     return `<li class="${shownTrip === t.id ? 'on' : ''}"><button class="trip" data-id="${t.id}">
         <span class="trip-when"><b>${d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}</b><small>${d.getFullYear() !== new Date().getFullYear() ? d.getFullYear() + ' · ' : ''}${d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</small></span>
         <span><b>${hm((t.end - t.start) / 3600e3)}</b><small>time</small></span><span><b>${mi(t.dist)}</b><small>mi</small></span><span><b>${fmt(t.gain * FT)}</b><small>ft</small></span>
-      </button><button class="trip-del" data-del="${t.id}" aria-label="Delete">${ICON.close}</button></li>`;
+      </button><button class="trip-gpx" data-gpx="${t.id}" aria-label="Save as GPX">GPX</button><button class="trip-del" data-del="${t.id}" aria-label="Delete">${ICON.close}</button></li>`;
   }).join('')}</ul>`;
   el.querySelectorAll('.trip').forEach(b => b.onclick = () => {
     const t = trips().find(x => x.id === b.dataset.id);
@@ -1426,6 +1581,10 @@ function renderPast(p) {
       map.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: { top: 70, bottom: 300, left: 40, right: 50 }, pitch: map.getPitch(), duration: 800 });
     }
     renderPast(p);
+  });
+  el.querySelectorAll('.trip-gpx').forEach(b => b.onclick = () => {
+    const t = trips().find(x => x.id === b.dataset.gpx);
+    if (t?.pts?.length > 1) exportGpx(t.pts.map(q => [q[0], q[1]]), `${t.name || 'Tour'} ${new Date(t.start).toISOString().slice(0, 10)}`, t.pts.map(q => q[3]), t.pts.map(q => t.start + q[2] * 1000));
   });
   el.querySelectorAll('.trip-del').forEach(b => b.onclick = () => {
     if (!confirm('Delete this tour from this phone?')) return;
