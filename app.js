@@ -287,6 +287,8 @@ map.once('style.load', async () => {
     map.addLayer({ id, type: 'raster', source: id, layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.55, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } });
   }
 
+  addWeatherLayers();
+
   const [paths, zones] = await Promise.all([
     fetch('data/avalanche_paths.geojson').then(r => r.json()),
     loadAvyZones(),
@@ -491,7 +493,7 @@ function bindUI() {
    Layers. Back steps up a page; on phones it rises from the bottom and drags down to close. */
 const PAGE_TITLE = { root: 'Menu', tours: 'Tours', plan: 'Tour', base: 'Base map', shade: 'Shading', rose: 'Avalanche rose', layers: 'Layers' };
 const MODE_NAME = { none: 'Off', slope: 'Slope', aspect: 'Aspect', match: 'Rose', safe: 'Low-angle' };
-const LAYER_NAME = { avypaths: 'Slide paths', ates: 'ATES', runout: 'Runout', zones: 'Avalanche danger' };
+const LAYER_NAME = { avypaths: 'Slide paths', ates: 'ATES', runout: 'Runout', zones: 'Avalanche danger', radar: 'Radar', snowfc: 'Heavy snow chance', snowdepth: 'Snow depth' };
 let menuStack = ['root'];
 function showPage() {
   const cur = menuStack.at(-1);
@@ -596,12 +598,62 @@ function bindSheet() {
   sheet.addEventListener('touchcancel', tEnd);
 }
 
+/* ---------- weather on the map: radar, WPC's heavy-snow chance, snow depth ---------- */
+const wx = { radarAt: null, radarCheck: 0, fc: null, fcDay: store.get('wpcDay', 1), fcIn: store.get('wpcIn', 8) };
+const fmtTime = t => new Date(t).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+const RADAR_TILES = t => [`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png?t=${t}`];
+function addWeatherLayers() {
+  // NEXRAD composite, every 5 minutes: Iowa Environmental Mesonet's public tiles (CORS open)
+  map.addSource('radar', { type: 'raster', tiles: RADAR_TILES(0), tileSize: 256, maxzoom: 10, attribution: '<a href="https://mesonet.agron.iastate.edu/" target="_blank">NEXRAD via IEM</a>' });
+  map.addLayer({ id: 'radar', type: 'raster', source: 'radar', layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.7, 'raster-fade-duration': 0 } });
+  // NOHRSC's daily modelled snow depth (SNODAS), drawn by NOAA's map service for each tile
+  map.addSource('snowdepth', { type: 'raster', tileSize: 256, maxzoom: 11, attribution: '<a href="https://www.nohrsc.noaa.gov/" target="_blank">NOAA NOHRSC</a>',
+    tiles: ['https://mapservices.weather.noaa.gov/raster/rest/services/snow/NOHRSC_Snow_Analysis/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=png32&transparent=true&layers=show:3&f=image'] });
+  map.addLayer({ id: 'snowdepth', type: 'raster', source: 'snowdepth', layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.6, 'raster-fade-duration': 0 } });
+  // WPC: where there's at least a 10 / 40 / 70% chance of the chosen amount that day (worker/index.js wpcSnow)
+  map.addSource('snowfc', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, attribution: '<a href="https://www.wpc.ncep.noaa.gov/wwd/winter_wx.shtml" target="_blank">NOAA WPC</a>' });
+  map.addLayer({ id: 'snowfc-fill', type: 'fill', source: 'snowfc', layout: { visibility: 'none' }, paint: { 'fill-color': ['match', ['get', 'level'], 1, '#9ecbff', 2, '#3d7bff', '#b04bff'], 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.45, 11, 0.2] } });
+  map.addLayer({ id: 'snowfc-line', type: 'line', source: 'snowfc', layout: { visibility: 'none' }, paint: { 'line-color': ['match', ['get', 'level'], 1, '#9ecbff', 2, '#3d7bff', '#b04bff'], 'line-width': 1.2 } });
+  document.querySelectorAll('[data-wpcday]').forEach(b => b.onclick = () => { wx.fcDay = +b.dataset.wpcday; store.set('wpcDay', wx.fcDay); loadSnowFc(); });
+  document.querySelectorAll('[data-wpcin]').forEach(b => b.onclick = () => { wx.fcIn = +b.dataset.wpcin; store.set('wpcIn', wx.fcIn); loadSnowFc(); });
+}
+async function loadSnowFc() {
+  document.querySelectorAll('[data-wpcday]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.wpcday === wx.fcDay)));
+  document.querySelectorAll('[data-wpcin]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.wpcin === wx.fcIn)));
+  const key = `${wx.fcDay}/${wx.fcIn}`;
+  if (wx.fcKey === key && Date.now() - wx.fcAt < 30 * 60e3) return;
+  wx.fcKey = key; wx.fcAt = Date.now();
+  try {
+    const d = await fetch(`api/wpcsnow?day=${wx.fcDay}&in=${wx.fcIn}`).then(r => r.json());
+    if (d.error) throw new Error(d.error);
+    if (wx.fcKey !== key) return;
+    wx.fc = d; map.getSource('snowfc').setData(d); renderKeyList();
+  } catch { wx.fcKey = null; }
+}
+// The radar's time, and new tiles when a newer scan is out (checked at most every 2 minutes)
+async function radarTime() {
+  if (Date.now() - wx.radarCheck < 120e3) return;
+  wx.radarCheck = Date.now();
+  try {
+    const m = await fetch('https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.json').then(r => r.json());
+    const at = m.meta?.valid;
+    if (at && at !== wx.radarAt) { wx.radarAt = at; map.getSource('radar').setTiles(RADAR_TILES(Date.parse(at) / 1000)); renderKeyList(); }
+  } catch { /* the tiles still show */ }
+}
+setInterval(() => { if (document.visibilityState === 'visible' && map.getLayer('radar') && map.getLayoutProperty('radar', 'visibility') === 'visible') radarTime(); }, 150e3);
+
 function applyLayerToggles() {
   const on = id => document.querySelector(`[data-layer="${id}"]`)?.getAttribute('aria-pressed') === 'true';
   const vis = (ids, v) => ids.forEach(id => map.getLayer(id) && map.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none'));
   vis(['avy-fill', 'avy-line', 'avy-label'], on('avypaths'));
   vis(['zones-fill', 'zones-line', 'zones-label'], on('zones'));
   vis(['ates'], on('ates'));
+  vis(['radar'], on('radar'));
+  vis(['snowdepth'], on('snowdepth'));
+  vis(['snowfc-fill', 'snowfc-line'], on('snowfc'));
+  document.getElementById('snowfc-opts').hidden = !on('snowfc');
+  if (on('snowfc')) loadSnowFc();
+  if (on('radar')) radarTime();
   vis(['runout'], on('runout'));
   document.getElementById('ates-key').hidden = !on('ates');
   document.getElementById('runout-key').hidden = !on('runout');
@@ -642,6 +694,9 @@ function renderKeyList() {
     state.route?.length > 1 && ['<i class="sw-line" style="background:#ffcf4a"></i>', 'Your picked tour'],
     on('avy-line') && ['<i class="sw-box" style="border-color:#ff3b6b;background:rgba(255,59,107,.18)"></i>', 'Avalanche paths (1989 survey; tap one)'],
     on('zones-line') && ['<i class="sw-dash"></i>', "Avalanche forecast zone, tinted with today's rating (every US center)"],
+    on('radar') && ['<i class="sw-ramp" style="background:linear-gradient(90deg,#04e9e7,#01c501,#fdf802,#fd9500,#fd0000)"></i>', `Radar, light to heavy (NEXRAD via Iowa Environmental Mesonet${wx.radarAt ? `, ${fmtTime(wx.radarAt)}` : ''})`],
+    on('snowfc-fill') && ['<i class="sw-ramp" style="background:linear-gradient(90deg,#9ecbff,#3d7bff,#b04bff)"></i>', `Chance of ${wx.fcIn}"+ snow, ${wx.fc?.start ? `${fmtTime(wx.fc.start)} to ${fmtTime(wx.fc.end)}` : `day ${wx.fcDay}`}: 10%, 40%, 70% (NOAA WPC)`],
+    on('snowdepth') && ['<i class="sw-ramp" style="background:linear-gradient(90deg,#abc1bf,#63a9cb,#3c3fc2,#7d01bb,#b404b1,#8b4545)"></i>', 'Snow depth: 2", 10", 3 ft, 8 ft, 16 ft+ (NOAA NOHRSC model, daily, ~1 km)'],
     document.querySelector('.alta-marker') && ['<b class="am-mono">AL</b>', 'Alta: snow forecast, next 5 days (tap)'],
     on('track-line') && map.querySourceFeatures('track').length > 0 && ['<i class="sw-line" style="background:#ff5a5a"></i>', 'Your recorded track'],
     ['<i class="sw-tap">☝</i>', 'Tap anywhere: height, slope, aspect, zone'],
