@@ -9,7 +9,7 @@
 // bump TERRAIN when tools/terrain_wasatch.py rebuilds them, so phones drop the old ones.
 const CACHE = 'atlas-shell-v32';
 const TILES = 'atlas-tiles-v1';
-const TERRAIN = 'atlas-terrain-v1';
+const TERRAIN = 'atlas-terrain-v2';
 const TILE_MAX = 12000;          // entries kept; the oldest go first past this
 const SHELL = [
   './', 'index.html', 'home.css', 'backcountry.html', 'backcountry.css', 'app.css', 'app.js', 'dem.js', 'tile-worker.js',

@@ -159,12 +159,39 @@ function slopeColor(s) {
 }
 
 /* ---------- avalanche terrain tiles (tools/terrain_wasatch.py) ----------
- * One byte per pixel = runout class × 8 + ATES class, zooms 11–14, Central Wasatch only.
+ * One byte per pixel = runout class × 8 + ATES class, zooms 11–13 (13 is the model's own grid), for the regions in RUNOUT_REGIONS.
  * runout: 0 none · 1 extended reach (alpha 18°) · 2 typical reach (24°) · 3 start zone
  * ATES:   0 non-avalanche · 1 simple · 2 challenging · 3 complex · 4 extreme (AutoATES v2.0 method)
  */
 const RUNOUT_URL = 'tiles/runout/{z}/{x}/{y}.png';
-const RUNOUT_MIN_Z = 11, RUNOUT_MAX_Z = 14;
+const RUNOUT_MIN_Z = 11, RUNOUT_MAX_Z = 13;
+// The regions modelled: REGIONS in tools/terrain_wasatch.py (name, west, south, east, north). Inside
+// one, a missing tile means no avalanche terrain at all (the tool skips empty tiles); outside, no data.
+const RUNOUT_REGIONS = [
+  ['Central Wasatch', -111.86, 40.48, -111.50, 40.72],
+  ['Lake Tahoe', -120.45, 38.65, -119.85, 39.45],
+  ['Colorado: Front Range and Summit County', -106.35, 39.30, -105.60, 39.95],
+  ['Colorado: Cameron Pass and Rocky Mountain NP', -105.95, 40.25, -105.55, 40.62],
+  ['Colorado: Steamboat and Rabbit Ears Pass', -106.85, 40.30, -106.55, 40.60],
+  ['Colorado: Aspen and Independence Pass', -106.95, 38.95, -106.45, 39.25],
+  ['Colorado: Crested Butte and Kebler Pass', -107.20, 38.75, -106.85, 39.05],
+  ['Colorado: Red Mountain Pass, Silverton and Ouray', -108.00, 37.65, -107.55, 38.05],
+  ['Colorado: Wolf Creek Pass', -106.95, 37.40, -106.70, 37.55],
+];
+const runoutRegionAt = (lng, lat) => RUNOUT_REGIONS.find(([, w, s, e, n]) => lng >= w && lng <= e && lat >= s && lat <= n) || null;
+// Does tile z/x/y overlap a modelled region? Exactly the zoom-13 tiles the tool writes for each
+// region (the ones its bbox touches), so nothing outside the model is ever read as "no terrain".
+const RUNOUT_TILES = RUNOUT_REGIONS.map(([, w, s, e, n]) => {
+  const x = lon => Math.floor((lon + 180) / 360 * 8192), r = Math.PI / 180;
+  const y = lat => Math.floor((1 - Math.log(Math.tan(lat * r) + 1 / Math.cos(lat * r)) / Math.PI) / 2 * 8192);
+  return [x(w), y(n), x(e), y(s)];
+});
+function runoutCovers(z, x, y) {
+  if (z > 13) { const f = 2 ** (z - 13); x = Math.floor(x / f); y = Math.floor(y / f); z = 13; }
+  const f = 2 ** (13 - z), x0 = x * f, y0 = y * f, x1 = x0 + f - 1, y1 = y0 + f - 1;
+  return RUNOUT_TILES.some(([a, b, c, d]) => x0 <= c && x1 >= a && y0 <= d && y1 >= b);
+}
+const NO_TERRAIN = new Uint8Array(65536);
 const ATES_COLORS = [null, [63, 163, 77], [47, 111, 219], [25, 25, 28], [208, 2, 27]];
 const ATES_NAMES = ['Non-avalanche', 'Simple', 'Challenging', 'Complex', 'Extreme'];
 const RUNOUT_COLORS = [null, [255, 214, 130], [240, 138, 36], [196, 50, 80]];
@@ -175,11 +202,13 @@ const terrainCache = new Map();
 function terrainTileRaw(z, x, y) {
   const k = `${z}/${x}/${y}`;
   if (terrainCache.has(k)) return terrainCache.get(k);
+  if (!runoutCovers(z, x, y)) return Promise.resolve(null);
   const url = new URL(RUNOUT_URL.replace('{z}', z).replace('{x}', x).replace('{y}', y), self.location.href).href;
   const p = fetch(url)
-    .then(r => r.ok ? r.blob() : null)
-    .then(b => b && createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }))
+    .then(r => r.ok ? r.blob() : r.status === 404 ? 'empty' : null)
+    .then(b => b === 'empty' ? b : b && createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }))
     .then(bmp => {
+      if (bmp === 'empty') return NO_TERRAIN;     // inside a region, but no avalanche terrain in this tile
       if (!bmp) return null;
       const c = new OffscreenCanvas(256, 256);
       const ctx = c.getContext('2d', { willReadFrequently: true });
@@ -195,7 +224,7 @@ function terrainTileRaw(z, x, y) {
   return p;
 }
 // The avalanche-terrain class at each pixel of an S px tile at any zoom from 11 up, as a function
-// (r, q, key) → key(value); null = no coverage. Deeper zooms and 512 px tiles read the zoom-14 tile
+// (r, q, key) → key(value), or null for a pixel outside every modelled region; null (instead of a function) = no coverage. Deeper zooms and 512 px tiles read the zoom-13 tile
 // with each pixel taking the class with the most weight among its four nearest data pixels, so the
 // edges between classes come out as smooth curves instead of big squares.
 async function terrainGrid(z, x, y, S = 256) {
@@ -205,8 +234,14 @@ async function terrainGrid(z, x, y, S = 256) {
   if (!t) return null;
   const sc = 256 / (S * F), ox = (x % F) * 256 / F - 0.5, oy = (y % F) * 256 / F - 0.5;
   const cl = i => i < 0 ? 0 : i > 255 ? 255 : i, w = new Float32Array(8);
+  // Coarser than the model's grid, a tile reaches past a region's edge: those pixels have no data
+  // (null), so nothing there can come out as "no avalanche terrain"
+  const K = zs < 13 ? 2 ** (13 - zs) / 256 : 0, X0 = Math.floor(x / F) * 256, Y0 = Math.floor(y / F) * 256;
+  const inModel = (u, v) => { const a = Math.floor((X0 + u + 0.5) * K), b = Math.floor((Y0 + v + 0.5) * K);
+    return RUNOUT_TILES.some(([x0, y0, x1, y1]) => a >= x0 && a <= x1 && b >= y0 && b <= y1); };
   return (r, q, key) => {
     const u = ox + (q + 0.5) * sc, v = oy + (r + 0.5) * sc;
+    if (K && !inModel(u, v)) return null;
     if (sc >= 1) return key(t[cl(Math.round(v)) * 256 + cl(Math.round(u))]);   // not finer than the data
     const ix = Math.floor(u), iy = Math.floor(v), fx = u - ix, fy = v - iy;
     w.fill(0);

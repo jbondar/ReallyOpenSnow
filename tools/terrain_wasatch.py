@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Terrain products for the Central Wasatch, built once and served as static files.
+"""Terrain products, built once per region and served as static files. Regions: REGIONS below (the
+Central Wasatch, Lake Tahoe and Colorado's main backcountry areas); tours and streams are Wasatch only.
 
 1. Avalanche terrain, following AutoATES v2.0 (Toft et al. 2024, NHESS 24:1779; code and default
    thresholds from github.com/AutoATES/AutoATES-v2.0, AutoATES_classifier.py):
@@ -26,7 +27,9 @@
 Elevation: AWS Terrain Tiles (Terrarium), USGS 3DEP in the US, zoom 13 (~11 m cells here).
 
 Run:  python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
-      .venv/bin/python -I tools/terrain_wasatch.py [--no-streams]
+      .venv/bin/python -I tools/terrain_wasatch.py [--region wasatch,tahoe,...|all] [--no-streams]
+Each region is computed with a margin (PAD) so slides that start just outside it still reach in,
+and tiles are written only inside it. Zoom 11–12 tiles shared by two regions keep both.
 After a run that changes tiles/, bump TERRAIN in sw.js: phones keep these tiles across deploys.
 """
 import io
@@ -47,8 +50,21 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CACHE = os.path.join(ROOT, 'tools', '.cache', 'terrarium')
 DEM_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'
 Z = 13
-BBOX = (-111.86, 40.48, -111.50, 40.72)          # west, south, east, north (north edge takes in the Mill Creek winter gate)
-OUT_ZOOMS = (11, 12, 13, 14)
+# west, south, east, north. Keep RUNOUT_REGIONS in dem.js the same: the app only asks for tiles inside these.
+REGIONS = {
+    'wasatch': ('Central Wasatch', (-111.86, 40.48, -111.50, 40.72)),   # north edge takes in the Mill Creek winter gate
+    'tahoe': ('Lake Tahoe', (-120.45, 38.65, -119.85, 39.45)),          # Castle Peak and Donner to Carson Pass, Mt Rose
+    'co-front-range': ('Colorado: Front Range and Summit County', (-106.35, 39.30, -105.60, 39.95)),   # Berthoud, Loveland, Vail and Hoosier passes
+    'co-north': ('Colorado: Cameron Pass and Rocky Mountain NP', (-105.95, 40.25, -105.55, 40.62)),
+    'co-steamboat': ('Colorado: Steamboat and Rabbit Ears Pass', (-106.85, 40.30, -106.55, 40.60)),
+    'co-aspen': ('Colorado: Aspen and Independence Pass', (-106.95, 38.95, -106.45, 39.25)),
+    'co-crested-butte': ('Colorado: Crested Butte and Kebler Pass', (-107.20, 38.75, -106.85, 39.05)),
+    'co-san-juans': ('Colorado: Red Mountain Pass, Silverton and Ouray', (-108.00, 37.65, -107.55, 38.05)),
+    'co-wolf-creek': ('Colorado: Wolf Creek Pass', (-106.95, 37.40, -106.70, 37.55)),
+}
+PAD = 0.04                                          # degrees of margin computed around a region
+BBOX = REGIONS['wasatch'][1]                        # the region being computed (main sets it, padded)
+OUT_ZOOMS = (11, 12, 13)                         # 13 is the model's grid; the app enlarges it smoothly
 
 TCC_URL = 'https://imagery.geoplatform.gov/iipp/rest/services/Vegetation/USFS_EDW_NLCD_TCC_CONUS/ImageServer'
 TCC_RASTER_ID = 80                                 # nlcd_tcc_conus ... 2025
@@ -256,8 +272,17 @@ def ates_classes(slope, release, r18, r24, r33, counts, canopy):
     return out
 
 
-def write_tiles(cls, x0, y0):
+def write_tiles(cls, x0, y0, region):
     out = os.path.join(ROOT, 'tiles', 'runout')
+    # only the region itself, not the margin computed around it
+    name, rb = REGIONS[region]
+    tx0, tx1 = int(lon2x(rb[0], Z)), int(lon2x(rb[2], Z))
+    ty0, ty1 = int(lat2y(rb[3], Z)), int(lat2y(rb[1], Z))
+    cls = cls.copy()
+    cls[:(ty0 - y0) * 256] = 0
+    cls[(ty1 - y0 + 1) * 256:] = 0
+    cls[:, :(tx0 - x0) * 256] = 0
+    cls[:, (tx1 - x0 + 1) * 256:] = 0
     count = 0
     for z in OUT_ZOOMS:
         if z == Z:
@@ -284,18 +309,25 @@ def write_tiles(cls, x0, y0):
                     continue
                 d = os.path.join(out, str(z), str(gx0 + tx))
                 os.makedirs(d, exist_ok=True)
-                Image.fromarray(t.astype(np.uint8)).save(os.path.join(d, f'{gy0 + ty}.png'), optimize=True)
+                fp = os.path.join(d, f'{gy0 + ty}.png')
+                # a coarse tile another region also reaches into keeps both (each pixel its worst class)
+                if z < Z and os.path.exists(fp):
+                    t = np.maximum(t, np.asarray(Image.open(fp)))
+                Image.fromarray(t.astype(np.uint8)).save(fp, optimize=True)
                 count += 1
-    with open(os.path.join(out, 'meta.json'), 'w') as f:
+    mp = os.path.join(out, 'meta.json')
+    old = json.load(open(mp)) if os.path.exists(mp) else {}
+    regions = old.get('regions') or ({'wasatch': {'name': REGIONS['wasatch'][0], 'bbox': old['bbox'], 'built': old.get('built')}} if old.get('bbox') else {})
+    regions[region] = {'name': name, 'bbox': list(rb), 'built': time.strftime('%Y-%m-%d')}
+    with open(mp, 'w') as f:
         json.dump({
-            'bbox': BBOX, 'zooms': OUT_ZOOMS, 'source_zoom': Z,
+            'regions': regions, 'zooms': OUT_ZOOMS, 'source_zoom': Z,
             'encoding': 'byte = runout class * 8 + ATES class',
             'runout_classes': {'0': 'none', '1': f'extended reach (alpha {AAT1}°)', '2': f'typical reach (alpha {AAT2}°)', '3': f'start zone ({SAT23}–60°, canopy ≤ {TREE2}%)'},
             'ates_classes': {'0': 'non-avalanche', '1': 'simple', '2': 'challenging', '3': 'complex', '4': 'extreme'},
-            'method': 'AutoATES v2.0 default thresholds (SAT01-34, AAT1-3, TREE1-3, CC1-2) and forest table; simplified start zones (slope + canopy only), energy-line runout along steepest descent ± one direction, feed counts by steepest descent. Not validated for the Wasatch.',
+            'method': 'AutoATES v2.0 default thresholds (SAT01-34, AAT1-3, TREE1-3, CC1-2) and forest table; simplified start zones (slope + canopy only), energy-line runout along steepest descent ± one direction, feed counts by steepest descent. Not validated for any of these regions.',
             'elevation': 'AWS Terrain Tiles (Terrarium), USGS 3DEP, zoom 13',
             'canopy': 'USFS/NLCD Tree Canopy Cover 2025 (raster id 80), 30 m',
-            'built': time.strftime('%Y-%m-%d'),
         }, f, indent=1)
     return count
 
@@ -500,6 +532,19 @@ def fetch_streams():
 
 
 def main():
+    arg = sys.argv[sys.argv.index('--region') + 1] if '--region' in sys.argv else 'wasatch'
+    names = list(REGIONS) if arg == 'all' else arg.split(',')
+    for region in names:
+        if region not in REGIONS:
+            raise SystemExit(f'unknown region {region}; known: {", ".join(REGIONS)}')
+        build_region(region)
+
+
+def build_region(region):
+    global BBOX
+    w, s_, e, n = REGIONS[region][1]
+    BBOX = (w - PAD, s_ - PAD, e + PAD, n + PAD) if region != 'wasatch' else REGIONS[region][1]
+    print(f'== {region}: {REGIONS[region][0]}')
     t0 = time.time()
     dem, x0, y0 = load_dem()
     print(f'DEM {dem.shape} from tile {x0},{y0} ({time.time() - t0:.0f}s)')
@@ -518,7 +563,9 @@ def main():
     ates = ates_classes(slope, release, r18, r24, r33, counts, canopy)
     print(f'canopy median {np.median(canopy):.0f}%; start {release.mean():.1%}, typical reach {r24.mean():.1%}, extended {r18.mean():.1%} ({time.time() - t0:.0f}s)')
     print('ATES share:', {n: f'{(ates == i).mean():.1%}' for i, n in enumerate(['non', 'simple', 'challenging', 'complex', 'extreme'])})
-    print(f'tiles written: {write_tiles(cls * 8 + ates, x0, y0)}')
+    print(f'tiles written: {write_tiles(cls * 8 + ates, x0, y0, region)} ({time.time() - t0:.0f}s)')
+    if region != 'wasatch':                          # tours, mapped paths and streams are the Wasatch's
+        return
     mapped = mapped_paths_mask(dem.shape, x0, y0)
     tours = build_tours(dem, slope, aspect_deg(dem, cs), ates, mapped, x0, y0, cs)
     with open(os.path.join(ROOT, 'data', 'tours.geojson'), 'w') as f:

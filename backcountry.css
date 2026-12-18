@@ -382,7 +382,7 @@ html.avy-open .tabbar { visibility: hidden; }
 .key-btn { pointer-events: auto; height: 30px; padding: 0 12px; border-radius: var(--r-pill); background: var(--panel); border: 1px solid var(--line); color: var(--text); font: 700 12px/1 inherit; font-family: inherit; box-shadow: var(--shadow); backdrop-filter: blur(12px); cursor: pointer; }
 .key-btn[aria-expanded="true"] { color: var(--muted); }
 .key-list { flex-direction: column; align-items: flex-start; gap: 5px; padding: 8px 10px; font-size: 12px; font-weight: 600; }
-.key-list span { gap: 8px; }
+.key-list span { gap: 8px; white-space: normal; }
 .key-list i { flex: none; }
 .key-list .sw-line { width: 18px; height: 4px; border-radius: 2px; }
 .key-list .sw-pin { width: 13px; height: 13px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: #2ee6ff; border: 2px solid #06121c; }
@@ -457,3 +457,11 @@ html.avy-open .tabbar { visibility: hidden; }
 
 #sun-time { width: 100%; accent-color: #ffd27a; }
 #sun-label { font-size: var(--fs-xs); font-weight: 600; }
+
+.avy-orig { display: flex; align-items: center; gap: 6px; margin: 8px 0 4px; font-weight: 700; color: var(--accent, #5fb3ff); text-decoration: none; }
+.avy-orig svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; }
+.avy-hero.stale { background: #3a2a14; color: #ffd27a; }
+.id-orig { display: inline-block; margin-top: 3px; font-weight: 700; color: #5fb3ff; }
+.id-stale { margin-top: 3px; color: #ffb347; font-weight: 600; }
+.id-terr { margin-top: 4px; }
+.id-terr a { color: #9ecbff; }

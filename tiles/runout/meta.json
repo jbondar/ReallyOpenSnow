@@ -1,15 +1,100 @@
 {
- "bbox": [
-  -111.86,
-  40.48,
-  -111.5,
-  40.72
- ],
+ "regions": {
+  "wasatch": {
+   "name": "Central Wasatch",
+   "bbox": [
+    -111.86,
+    40.48,
+    -111.5,
+    40.72
+   ],
+   "built": "2026-10-26"
+  },
+  "tahoe": {
+   "name": "Lake Tahoe",
+   "bbox": [
+    -120.45,
+    38.65,
+    -119.85,
+    39.45
+   ],
+   "built": "2026-12-18"
+  },
+  "co-front-range": {
+   "name": "Colorado: Front Range and Summit County",
+   "bbox": [
+    -106.35,
+    39.3,
+    -105.6,
+    39.95
+   ],
+   "built": "2026-12-18"
+  },
+  "co-north": {
+   "name": "Colorado: Cameron Pass and Rocky Mountain NP",
+   "bbox": [
+    -105.95,
+    40.25,
+    -105.55,
+    40.62
+   ],
+   "built": "2026-12-18"
+  },
+  "co-steamboat": {
+   "name": "Colorado: Steamboat and Rabbit Ears Pass",
+   "bbox": [
+    -106.85,
+    40.3,
+    -106.55,
+    40.6
+   ],
+   "built": "2026-12-18"
+  },
+  "co-aspen": {
+   "name": "Colorado: Aspen and Independence Pass",
+   "bbox": [
+    -106.95,
+    38.95,
+    -106.45,
+    39.25
+   ],
+   "built": "2026-12-18"
+  },
+  "co-crested-butte": {
+   "name": "Colorado: Crested Butte and Kebler Pass",
+   "bbox": [
+    -107.2,
+    38.75,
+    -106.85,
+    39.05
+   ],
+   "built": "2026-12-18"
+  },
+  "co-san-juans": {
+   "name": "Colorado: Red Mountain Pass, Silverton and Ouray",
+   "bbox": [
+    -108.0,
+    37.65,
+    -107.55,
+    38.05
+   ],
+   "built": "2026-12-18"
+  },
+  "co-wolf-creek": {
+   "name": "Colorado: Wolf Creek Pass",
+   "bbox": [
+    -106.95,
+    37.4,
+    -106.7,
+    37.55
+   ],
+   "built": "2026-12-18"
+  }
+ },
  "zooms": [
   11,
   12,
-  13,
-  14
+  13
  ],
  "source_zoom": 13,
  "encoding": "byte = runout class * 8 + ATES class",
@@ -26,8 +111,7 @@
   "3": "complex",
   "4": "extreme"
  },
- "method": "AutoATES v2.0 default thresholds (SAT01-34, AAT1-3, TREE1-3, CC1-2) and forest table; simplified start zones (slope + canopy only), energy-line runout along steepest descent \u00b1 one direction, feed counts by steepest descent. Not validated for the Wasatch.",
+ "method": "AutoATES v2.0 default thresholds (SAT01-34, AAT1-3, TREE1-3, CC1-2) and forest table; simplified start zones (slope + canopy only), energy-line runout along steepest descent \u00b1 one direction, feed counts by steepest descent. Not validated for any of these regions.",
  "elevation": "AWS Terrain Tiles (Terrarium), USGS 3DEP, zoom 13",
- "canopy": "USFS/NLCD Tree Canopy Cover 2025 (raster id 80), 30 m",
- "built": "2026-10-26"
+ "canopy": "USFS/NLCD Tree Canopy Cover 2025 (raster id 80), 30 m"
 }

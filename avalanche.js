@@ -42,8 +42,22 @@ function savedAvalanche(asOf) {
   } catch { /* storage unavailable */ }
   return null;
 }
+// avalanche.org times: map-layer dates are UTC without a zone mark; product times carry one
+const avyTime = s => s ? Date.parse(/[Z+]|-\d\d:\d\d$/.test(String(s).slice(10)) ? s : s + 'Z') : NaN;
 // Past the end of the day it was issued for (avalanche.org's end_date, UTC)
-const avyExpired = a => !!a?.zone?.end && Date.now() > Date.parse(/[Z+]|-\d\d:\d\d$/.test(a.zone.end.slice(10)) ? a.zone.end : a.zone.end + 'Z');
+const avyExpired = a => !!a?.zone?.end && Date.now() > avyTime(a.zone.end);
+const zoneExpired = p => !!p?.end && Date.now() > avyTime(p.end);
+// A date and time a reader can't misread a day later: "Thu, Dec 18, 7:00 AM"
+const avyWhen = s => { const t = avyTime(s); return Number.isFinite(t) ? new Date(t).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''; };
+// The center's own page for a zone: every rating and problem shown links back to it
+const avySource = p => p?.link || 'https://avalanche.org/';
+// Where a zone rating stands: an expired or saved copy is said so, in words, next to the rating
+function avyStatus(p) {
+  if (!p) return '';
+  if (p.expired) return `Expired ${avyWhen(p.end)}. ${p.center} hasn't published a newer one${p.savedAt ? ' that this phone has seen' : ''}: check its site before going out.`;
+  if (p.savedAt) return `No signal: saved ${avyWhen(new Date(p.savedAt).toISOString())}, valid until ${avyWhen(p.end) || 'a time not given'}.`;
+  return '';
+}
 
 // Wind blowing FROM `deg` loads the slopes facing the same way it blows TO (the lee side)
 function leeAspects(deg) {

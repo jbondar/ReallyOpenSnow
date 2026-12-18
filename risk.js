@@ -65,20 +65,28 @@ async function renderZone(body, z) {
   $r('avy-title').nextElementSibling.textContent = z ? `${z.center_id} · ${z.name}` : 'No forecast zone here';
   $r('uac-yt').closest('.avy-video').hidden = z?.center_id !== 'UAC';
   if (!z) { body.innerHTML = '<p class="muted">The middle of the map is outside every US avalanche center\'s forecast zones. Move the map over a zone to see its forecast.</p>'; return; }
-  let h = z.off ? `<div class="avy-hero none"><span class="avy-num">–</span><span class="avy-name">Off season</span><span class="avy-adv">${escR(z.center)}</span></div>`
+  const src = `<a class="avy-orig" href="${escR(avySource(z))}" target="_blank" rel="noopener">Original: ${escR(z.center)} forecast ${ICON.external}</a>`;
+  let h = z.expired ? `<div class="avy-hero none stale"><span class="avy-num">!</span><span class="avy-name">Forecast expired</span><span class="avy-adv">${escR(z.center)} · no current rating here</span></div>`
+    : z.off ? `<div class="avy-hero none"><span class="avy-num">–</span><span class="avy-name">Off season</span><span class="avy-adv">${escR(z.center)}</span></div>`
     : g ? `<div class="avy-hero" style="${chipStyle(lvl)}"><span class="avy-num">${lvl}</span><span class="avy-name">${g.name}</span><span class="avy-adv">${TRAVEL_ADVICE[lvl]}</span></div>`
     : `<div class="avy-hero none"><span class="avy-num">–</span><span class="avy-name">No rating</span><span class="avy-adv">${escR(z.center)}</span></div>`;
+  if (avyStatus(z)) h += `<div class="avy-saved old">${ICON.alert}<b>${escR(avyStatus(z))}</b></div>`;
   if (z.warning) h += `<div class="avy-warn">${ICON.alert}<b>Avalanche warning</b></div>`;
+  h += src;
   const tail = `<a class="cta primary" href="${escR(z.link)}" target="_blank" rel="noopener">Full ${escR(z.center)} forecast ${ICON.external}</a>
     <button class="cta" data-act="safe">${ICON.mountain}Low-angle terrain</button>`;
   const paint = mid => {
     body.innerHTML = h + mid + tail;
     body.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { closeAvalanche(); setMode('safe'); if (map.getZoom() < 12) map.easeTo({ zoom: 12.5 }); });
   };
+  // an expired rating's details aren't shown at all: only the way to the center's current page
+  if (z.expired) { paint(''); return; }
   paint('<div class="skeleton" style="height:120px"></div>');
   let f;
   try { f = await avyForecastFor(z); } catch (e) { if (risk.zone === z) paint(`<p class="muted">Couldn't load the full forecast: ${escR(e.message)}</p>`); return; }
   if (risk.zone !== z || $r('avy-sheet').hidden) return;
+  // the full forecast is past its own expiry: its details aren't shown as today's
+  if (f.expires && Date.now() > avyTime(f.expires)) { paint(`<p class="avy-saved old">${ICON.alert}<b>The last ${escR(z.center)} forecast for this zone expired ${escR(avyWhen(f.expires))}. Check the center's site for today's.</b></p>`); return; }
   if (!f.detail) { paint(`<p class="muted">${escR(z.center)} publishes only the rating through avalanche.org; its problems and discussion are on its own site.</p>`); return; }
   const chip = v => DANGER[v] ? `<i style="${chipStyle(v)}">${v}</i>` : '<i>–</i>';
   const days = ['current', 'tomorrow'].map(d => f.danger.find(x => x.day === d)).filter(Boolean);
@@ -89,7 +97,7 @@ async function renderZone(body, z) {
   if (!f.problems.length) mid += '<p class="muted">No avalanche problems listed today.</p>';
   else mid += `<p class="avy-by muted">Roses: N at the top; inner ring ${escR(f.bands.upper?.name || 'upper')}, outer ring ${escR(f.bands.lower?.name || 'lower')}. Tap a problem for the forecaster's notes.</p>`;
   if (f.discussion) mid += `<details class="avy-disc"><summary>Forecast discussion</summary>${f.discussion.split('\n').map(p => `<p>${escR(p)}</p>`).join('')}</details>`;
-  mid += `<p class="avy-by muted">${escR(f.author ? `${f.author}, ` : '')}${escR(z.center)} · issued ${escR(new Date(f.published).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))} · via avalanche.org</p>`;
+  mid += `<p class="avy-by muted">${escR(f.author ? `${f.author}, ` : '')}${escR(z.center)} · issued ${escR(avyWhen(f.published))}${f.expires ? `, expires ${escR(avyWhen(f.expires))}` : ''} · shown here as published, through avalanche.org's public API. The center's own page is the forecast of record.</p>`;
   paint(mid);
 }
 
@@ -145,9 +153,9 @@ function paintButton() {
   const el = $r('avy-level');
   if (!isSaltLake(risk.zone)) {
     const z = risk.zone, lvl = z?.level;
-    el.classList.remove('stale');
-    if (z && !z.off && DANGER[lvl]) { el.textContent = `${lvl} ${DANGER[lvl].name}`; el.style.cssText = chipStyle(lvl); }
-    else { el.textContent = !z ? 'No zone' : z.off ? 'Off season' : 'No rating'; el.style.cssText = ''; }
+    el.classList.toggle('stale', !!(z?.expired || z?.savedAt));
+    if (z && !z.off && DANGER[lvl]) { el.textContent = `${lvl} ${DANGER[lvl].name}${z.savedAt ? ' · saved' : ''}`; el.style.cssText = chipStyle(lvl); }
+    else { el.textContent = !z ? 'No zone' : z.off ? 'Off season' : z.expired ? 'Expired' : 'No rating'; el.style.cssText = ''; }
     $r('avy-btn').title = z ? `${z.center}: ${z.name}` : 'No forecast zone here';
     return;
   }
