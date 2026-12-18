@@ -278,7 +278,8 @@ async function fetchAll(force, resortId = 'alta', onSaved) {
     } : {}),
     // A spot with no station within 40 km has none
     snotel: !r.snotel ? Promise.reject(new Error('no SNOTEL station nearby')) : getJSON(`https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/data?stationTriplets=${r.snotel.triplet}&elements=SNWD,WTEQ,PREC,TOBS&duration=DAILY`
-      + `&beginDate=${addDays(today, -31)}&endDate=${today}`, 8000),
+      // with each day's median (snow water and season precipitation), so the page can say how the season compares
+      + `&beginDate=${addDays(today, -31)}&endDate=${today}&centralTendencyType=MEDIAN`, 8000),
   };
   // SNOTEL only feeds the measured readings, so it gets as long as the forecast takes plus a moment:
   // when USDA's server hangs (Dec 2026), the page doesn't wait for it
