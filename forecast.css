@@ -291,3 +291,15 @@ html.lb-open, html.lb-open body { overflow: hidden; }
 .avy-strip b { padding: 3px 9px; border-radius: 8px; background: var(--surface-3); white-space: nowrap; }
 .avs-z { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .avy-strip svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Local reports (Report tab) */
+.loc { padding: 10px 0; border-top: 1px solid var(--line); font-size: var(--fs-sm); }
+.loc:first-child { border-top: 0; padding-top: 0; }
+.loc-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.loc p { margin: 6px 0; line-height: 1.45; }
+.loc a { color: var(--accent); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
+.loc a svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; }
+.loc-posts { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 4px; }
+.loc-posts li { display: flex; justify-content: space-between; gap: 10px; }
+.loc-posts li a { color: var(--text); font-weight: 600; }
+.loc-posts small { color: var(--muted); white-space: nowrap; }

@@ -10,12 +10,14 @@
     "logo": "The resort's own site icon (apple-touch-icon or header logo), read 2026-11-01 (Palisades Tahoe 2026-11-13). Trademarks of each resort, so the files stay out of the repo (logos/ is git-ignored); without them the app shows initials",
     "cams": "Each resort's own webcam page, read 2026-10-29 (Palisades Tahoe 2026-11-13). Alta's (alta.com/weather) and Snowbird's (snowbird.com/the-mountain/webcams), read 2026-12-02, are still pictures the resorts publish, shown as they are and reloaded every minute: Alta's from its DigitalOcean and PrismCam feeds, Snowbird's from HDRelay. Brighton and Solitude publish YouTube live streams (titles from YouTube oEmbed). Palisades Tahoe's load inside its own page, so the app links there",
     "trailMap": "Alta's 2026-27 trail map as Alta publishes it on alta.com/plan-your-trip (Maps of Alta): the image shown there and the PDF it links to, both on Alta's own image host; Alta only",
+    "local": "Local forecasters for each resort, linked; post titles shown only from free blogs' public feeds (Wasatch Weather Weenies). OpenSnow's Daily Snows are a paid product, so they are only linked, 2026-12-18",
     "video": "Meteorologist Chris Tomer's daily Mountain Weather Update on YouTube (@TheChristomer); newest upload from the channel's YouTube feed, played in YouTube's player; Alta only, at Matt's request 2026-12-02",
     "instagram": "UDOT Cottonwoods (@udotcottonwoods), the Utah Department of Transportation's Little and Big Cottonwood Canyon road account; on Alta's page at Matt's request, 2026-12-02"
   },
   "resorts": [
     {
       "id": "alta", "name": "Alta", "canyon": "Little Cottonwood",
+      "local": [ { "name": "Wasatch Weather Weenies", "by": "Jim Steenburgh, University of Utah", "url": "https://wasatchweatherweenies.blogspot.com/", "feed": "https://wasatchweatherweenies.blogspot.com/feeds/posts/default?alt=json&max-results=3" }, { "name": "Utah Daily Snow", "by": "OpenSnow", "url": "https://opensnow.com/dailysnow/utah", "paid": true } ],
       "base_ft": 8530, "peak_ft": 11068,
       "point": { "lat": 40.5884, "lon": -111.6386, "ft": 9895 },
       "snotel": { "triplet": "1308:UT:SNTL", "name": "Atwater", "ft": 8750, "lat": 40.5912, "lon": -111.6377, "km": 0.3 },
@@ -38,6 +40,7 @@
     },
     {
       "id": "snowbird", "name": "Snowbird", "canyon": "Little Cottonwood",
+      "local": [ { "name": "Wasatch Weather Weenies", "by": "Jim Steenburgh, University of Utah", "url": "https://wasatchweatherweenies.blogspot.com/", "feed": "https://wasatchweatherweenies.blogspot.com/feeds/posts/default?alt=json&max-results=3" }, { "name": "Utah Daily Snow", "by": "OpenSnow", "url": "https://opensnow.com/dailysnow/utah", "paid": true } ],
       "base_ft": 7760, "peak_ft": 11000,
       "point": { "lat": 40.5666, "lon": -111.6561, "ft": 9380 },
       "snotel": { "triplet": "766:UT:SNTL", "name": "Snowbird", "ft": 9170, "lat": 40.5691, "lon": -111.6585, "km": 0.3 },
@@ -54,6 +57,7 @@
     },
     {
       "id": "brighton", "name": "Brighton", "canyon": "Big Cottonwood",
+      "local": [ { "name": "Wasatch Weather Weenies", "by": "Jim Steenburgh, University of Utah", "url": "https://wasatchweatherweenies.blogspot.com/", "feed": "https://wasatchweatherweenies.blogspot.com/feeds/posts/default?alt=json&max-results=3" }, { "name": "Utah Daily Snow", "by": "OpenSnow", "url": "https://opensnow.com/dailysnow/utah", "paid": true } ],
       "base_ft": 8755, "peak_ft": 10500,
       "point": { "lat": 40.5883, "lon": -111.5737, "ft": 9628 },
       "snotel": { "triplet": "366:UT:SNTL", "name": "Brighton", "ft": 8790, "lat": 40.5994, "lon": -111.5817, "km": 1.4 },
@@ -70,6 +74,7 @@
     },
     {
       "id": "solitude", "name": "Solitude", "canyon": "Big Cottonwood",
+      "local": [ { "name": "Wasatch Weather Weenies", "by": "Jim Steenburgh, University of Utah", "url": "https://wasatchweatherweenies.blogspot.com/", "feed": "https://wasatchweatherweenies.blogspot.com/feeds/posts/default?alt=json&max-results=3" }, { "name": "Utah Daily Snow", "by": "OpenSnow", "url": "https://opensnow.com/dailysnow/utah", "paid": true } ],
       "base_ft": 7994, "peak_ft": 10488,
       "point": { "lat": 40.6119, "lon": -111.6041, "ft": 9241 },
       "snotel": { "triplet": "366:UT:SNTL", "name": "Brighton", "ft": 8790, "lat": 40.5994, "lon": -111.5817, "km": 2.4 },
@@ -87,6 +92,7 @@
     },
     {
       "id": "palisades", "name": "Palisades Tahoe", "canyon": "Olympic Valley", "tz": "America/Los_Angeles",
+      "local": [ { "name": "Tahoe Daily Snow", "by": "Bryan Allegretto, OpenSnow", "url": "https://opensnow.com/dailysnow/tahoe", "paid": true } ],
       "base_ft": 6200, "peak_ft": 9050,
       "point": { "lat": 39.1967, "lon": -120.2491, "ft": 7625 },
       "snotel": { "triplet": "784:CA:SNTL", "name": "Palisades Tahoe", "ft": 8010, "lat": 39.18986, "lon": -120.26576, "km": 1.6 },
