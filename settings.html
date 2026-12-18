@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#05080d">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="ReallyOpenSnow">
+  <title>Settings · ReallyOpenSnow</title>
+  <meta name="description" content="Settings: home forecast, saved places, powder alerts, map and offline storage.">
+  <meta property="og:site_name" content="ReallyOpenSnow">
+  <meta property="og:title" content="Settings · ReallyOpenSnow">
+  <meta property="og:description" content="Settings: home forecast, saved places, powder alerts, map and offline storage.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="https://snow.jakebondar.com/icon-512.png">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="badge.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <style>@view-transition{navigation:auto}</style>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="settings.css">
+</head>
+<body class="page st" data-sec="settings">
+  <header class="topbar">
+    <a href="./" class="icon-btn" data-up aria-label="Home"><i data-icon="back"></i></a>
+    <div class="topbar-title"><div><h1>Settings</h1><p class="sub">Kept on this device</p></div></div>
+  </header>
+
+  <main class="page-main st-main">
+    <section class="card st-sec" id="home">
+      <h2>Home forecast</h2>
+      <p class="muted">Shown first on the home page and the Resorts list.</p>
+      <div id="home-now" class="st-row"></div>
+      <div data-search data-placeholder="Pick a resort or any place"></div>
+    </section>
+
+    <section class="card st-sec" id="places">
+      <h2>Your places</h2>
+      <p class="muted">Starred resorts and saved spots, listed on the home page and at the top of Resorts.</p>
+      <div id="places-list"></div>
+      <div data-search data-placeholder="Add a resort or any place"></div>
+    </section>
+
+    <section class="card st-sec" id="alerts">
+      <h2>Powder alerts</h2>
+      <div id="alerts-body"></div>
+    </section>
+
+    <section class="card st-sec" id="look">
+      <h2>Appearance</h2>
+      <div class="st-row"><span><b>Theme</b><small id="theme-now"></small></span><button class="st-btn" id="theme-btn"></button></div>
+    </section>
+
+    <section class="card st-sec" id="map-settings">
+      <h2>Backcountry map</h2>
+      <label class="st-row"><span><b>Uphill pace</b><small>Used for tour and route times</small></span>
+        <select id="pace"></select></label>
+      <div class="st-help">
+        <b>Moving the map</b>
+        <ul>
+          <li><b>Rotate:</b> two-finger twist on a phone; on a Mac trackpad, twist in Safari, or hold <kbd>Shift</kbd> and scroll sideways in any browser; with a mouse, right-drag or <kbd>Ctrl</kbd>-drag.</li>
+          <li><b>Tilt (3D):</b> two fingers up or down on a phone; hold <kbd>Alt</kbd>/<kbd>⌥</kbd> and scroll on a trackpad; right-drag up or down with a mouse.</li>
+          <li><b>Zoom:</b> pinch, or scroll.</li>
+          <li><b>Face north:</b> the compass button, top right.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="card st-sec" id="storage">
+      <h2>Offline and storage</h2>
+      <div id="storage-body"><div class="skeleton" style="height:60px"></div></div>
+    </section>
+
+    <section class="card st-sec" id="about">
+      <h2>About the data</h2>
+      <p class="muted">Every number comes from a named public source, listed with how it's used. Avalanche ratings always link to the avalanche center's own forecast, the forecast of record.</p>
+      <div class="st-links">
+        <a href="https://github.com/jbondar/ReallyOpenSnow#data-rule" target="_blank" rel="noopener">Data sources <i data-icon="external"></i></a>
+        <a href="scorecard">Forecast accuracy</a>
+        <a href="https://github.com/jbondar/ReallyOpenSnow" target="_blank" rel="noopener">Source code <i data-icon="external"></i></a>
+      </div>
+    </section>
+
+    <section class="card st-sec danger" id="reset">
+      <h2>Reset</h2>
+      <div class="st-row"><span><b>Forget everything on this device</b><small>Home forecast, places, alerts, saved maps, recorded trips and map settings</small></span><button class="st-btn warn" id="reset-all">Reset</button></div>
+    </section>
+  </main>
+
+  <script src="snow.js"></script>
+  <script src="forecast-data.js"></script>
+  <script src="search.js"></script>
+  <script src="settings.js"></script>
+</body>
+</html>

@@ -17,29 +17,20 @@
 .star.on svg { fill: currentColor; }
 .rc-wait { margin: 0; }
 
-/* Each resort's mountains in shaded relief (img/relief, tools/resort_relief.py: pale on black, so the
-   screen blend drops the black), fading out toward the name */
-.rcard.nx::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: var(--relief) 62% 45% / cover no-repeat; mix-blend-mode: screen; opacity: 0.45;
-  -webkit-mask-image: linear-gradient(100deg, transparent 8%, #000 60%), linear-gradient(#000 35%, rgba(0, 0, 0, 0.3) 85%); -webkit-mask-composite: source-in;
-  mask-image: linear-gradient(100deg, transparent 8%, #000 60%), linear-gradient(#000 35%, rgba(0, 0, 0, 0.3) 85%); mask-composite: intersect; }
 .rcard > header, .rcard > .rc-wait { position: relative; }
 /* the strip sits above the card's link so it can be swiped (resorts.js opens the forecast on a tap) */
 .rcard .st-scroll { position: relative; z-index: 2; cursor: pointer; }
 .rcard .tl-day { text-align: center; }
 .rcard .tl-day span { display: block; margin-top: 1px; }
-/* a 6"+ day in the next 5: the card glows orange, and each 6"+ day's column snows */
-.rcard.nx.pow { --sc: var(--c-pow); }
-.rcard .tl-col.pow { overflow: hidden; background: radial-gradient(70% 55% at 50% 75%, rgba(240, 138, 36, 0.2), transparent 75%); }
-.rcard .tl-col.pow::after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0.85;
-  background-image:
-    radial-gradient(circle at 14px 20px, #fff 0 1.7px, transparent 2.4px), radial-gradient(circle at 40px 64px, #fff 0 1.4px, transparent 2.1px),
-    radial-gradient(circle at 8px 12px, rgba(255, 255, 255, 0.85) 0 1.1px, transparent 1.7px), radial-gradient(circle at 34px 38px, rgba(255, 255, 255, 0.85) 0 1.2px, transparent 1.8px),
-    radial-gradient(circle at 24px 22px, rgba(255, 255, 255, 0.6) 0 0.8px, transparent 1.3px), radial-gradient(circle at 48px 8px, rgba(255, 255, 255, 0.6) 0 0.9px, transparent 1.4px);
-  background-size: 56px 90px, 56px 90px, 56px 60px, 56px 60px, 56px 45px, 56px 45px;
-  animation: pow-snow 7s linear infinite; }
-@keyframes pow-snow { to { background-position: 10px 180px, 10px 180px, -6px 120px, -6px 120px, 4px 90px, 4px 90px; } }
-@media (prefers-reduced-motion: reduce) { .rcard .tl-col.pow::after { animation: none; } }
-:root[data-theme="glare"] .rcard.nx::before, :root[data-theme="glare"] .rcard .tl-col.pow::after { display: none; }
+/* a 6"+ day in the next 5: the card's edge turns orange (app.css .rcard.nx.pow) */
 
 /* The home forecast is marked */
 .pill.home { background: var(--accent-soft); color: var(--accent); }
+
+/* A wide screen: two cards a row, the page using the width it has */
+@media (min-width: 1100px) {
+  body.rs .page-main { max-width: 1400px; padding-left: var(--sp-6); padding-right: var(--sp-6); }
+  body.rs .page-main > [data-search] { max-width: 720px; }
+  .rlist { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1800px) { .rlist { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

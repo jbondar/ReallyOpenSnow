@@ -1,7 +1,6 @@
 // Resorts list: one card per resort, like a favourites page, each with the same next 15 days as its
-// forecast page (snowbars.js), what fell before today off to the left, and its mountains in shaded
-// relief behind (img/relief, tools/resort_relief.py). A card with a 6"+ day in the next 5 glows orange
-// and its 6"+ days snow. Starred resorts sort to the top; each card opens that resort's full forecast
+// forecast page (snowbars.js), what fell before today off to the left. A card with a 6"+ day in the
+// next 5 gets an orange edge. Starred resorts sort to the top; each card opens that resort's full forecast
 // (forecast?r=<id>). Saved spots, places starred from a search (search.js, forecast?r=@lat,lon), get
 // cards here too, and the home forecast sorts first. Data and maths come from forecast-data.js.
 const $ = id => document.getElementById(id);
@@ -39,7 +38,7 @@ function render() {
     const star = r.spot ? true : f.includes(r.id);
     const opening = r.spot ? '' : !r.opening ? 'Opening TBA' : r.opening > today ? `Opens ${shortDate(r.opening)}` : '';
     const pill = r.id === h ? '<span class="pill home">Home</span>' : opening ? `<span class="pill warn">${opening}</span>` : '';
-    return `<article class="rcard nx${powSoon(r) ? ' pow' : ''}${r.spot ? ' spot' : ''}" data-id="${esc(r.id)}" data-href="${esc(forecastHref(r))}"${r.spot ? '' : ` style="--relief:url('img/relief/${r.id}.jpg')"`}>
+    return `<article class="rcard nx${powSoon(r) ? ' pow' : ''}${r.spot ? ' spot' : ''}" data-id="${esc(r.id)}" data-href="${esc(forecastHref(r))}">
       <a class="rc-link" href="${esc(forecastHref(r))}" aria-label="${esc(r.name)} full forecast"></a>
       <header>
         ${resortBadge(r)}
