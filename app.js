@@ -498,7 +498,7 @@ function bindUI() {
    Layers. Back steps up a page; on phones it rises from the bottom and drags down to close. */
 const PAGE_TITLE = { root: 'Menu', tours: 'Tours', plan: 'Tour', base: 'Base map', shade: 'Shading', rose: 'Avalanche rose', layers: 'Layers' };
 const MODE_NAME = { none: 'Off', slope: 'Slope', aspect: 'Aspect', match: 'Rose', safe: 'Low-angle' };
-const LAYER_NAME = { avypaths: 'Slide paths', ates: 'ATES', runout: 'Runout', zones: 'Avalanche danger', radar: 'Radar', snowfc: 'Heavy snow chance', snowdepth: 'Snow depth', snotel: 'Snow stations' };
+const LAYER_NAME = { avypaths: 'Slide paths', ates: 'ATES', runout: 'Runout', zones: 'Avalanche danger', radar: 'Radar', sun: 'Sun and shade', snowfc: 'Heavy snow chance', snowdepth: 'Snow depth', snotel: 'Snow stations' };
 let menuStack = ['root'];
 function showPage() {
   const cur = menuStack.at(-1);
@@ -760,6 +760,9 @@ const wx = { radarAt: null, radarCheck: 0, fc: null, fcDay: store.get('wpcDay', 
 const fmtTime = t => new Date(t).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
 const RADAR_TILES = t => [`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png?t=${t}`];
 function addWeatherLayers() {
+  map.addLayer({ id: 'sun', type: 'hillshade', source: 'demhs', layout: { visibility: 'none' }, paint: {
+    'hillshade-illumination-anchor': 'map', 'hillshade-illumination-direction': 180, 'hillshade-illumination-altitude': 30, 'hillshade-exaggeration': 1,
+    'hillshade-highlight-color': 'rgba(255, 214, 120, 0.85)', 'hillshade-shadow-color': 'rgba(8, 18, 52, 0.85)', 'hillshade-accent-color': 'rgba(0, 0, 0, 0)' } }, 'analysis');
   // NEXRAD composite, every 5 minutes: Iowa Environmental Mesonet's public tiles (CORS open)
   map.addSource('radar', { type: 'raster', tiles: RADAR_TILES(0), tileSize: 256, maxzoom: 10, attribution: '<a href="https://mesonet.agron.iastate.edu/" target="_blank">NEXRAD via IEM</a>' });
   map.addLayer({ id: 'radar', type: 'raster', source: 'radar', layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.7, 'raster-fade-duration': 0 } });
@@ -822,6 +825,45 @@ function snotelPopup(f) {
     <div class="id-acts"><a class="id-act" href="https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=${encodeURIComponent(id)}" target="_blank" rel="noopener">Station page</a><a class="id-act" href="${esc(spotHref(sp))}">Snow forecast</a></div>`).addTo(map);
   keepInView(pop);
 }
+// Sun and shade: a second hillshade lit from where the sun is (azimuth and height at the map's centre)
+// at a time picked today. It shows how squarely each slope faces the sun, not shadows cast by ridges.
+function sunPosition(t, lat, lon) {
+  const r = Math.PI / 180, d = t / 86400000 - 10957.5;   // days from J2000.0
+  const g = (357.529 + 0.98560028 * d) * r, q = 280.459 + 0.98564736 * d;
+  const L = (q + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * r, e = (23.439 - 0.00000036 * d) * r;
+  const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L)), dec = Math.asin(Math.sin(e) * Math.sin(L));
+  const H = ((18.697374558 + 24.06570982441908 * d) * 15 + lon) * r - ra, la = lat * r;
+  const alt = Math.asin(Math.sin(la) * Math.sin(dec) + Math.cos(la) * Math.cos(dec) * Math.cos(H));
+  const az = Math.atan2(-Math.sin(H), Math.tan(dec) * Math.cos(la) - Math.sin(la) * Math.cos(H));
+  return { alt: alt / r, az: (az / r + 360) % 360 };
+}
+function sunDay() {
+  // Today's daylight at the map's centre, as the slider's range: sunrise to sunset in 10-minute steps
+  const c = map.getCenter(), d0 = new Date(); d0.setHours(4, 0, 0, 0);
+  const steps = [];
+  for (let m = 0; m <= 18 * 60; m += 10) { const t = d0.getTime() + m * 60e3; if (sunPosition(t, c.lat, c.lng).alt > 0) steps.push(t); }
+  return steps;
+}
+function paintSun() {
+  const input = document.getElementById('sun-time');
+  const steps = sunDay();
+  if (!steps.length) { document.getElementById('sun-label').textContent = 'No sun here today'; return; }
+  if (!wx.sunBound) {
+    wx.sunBound = true;
+    // starts at now, or midday when it's dark
+    const now = Date.now(), i = steps.findIndex(t => t >= now);
+    input.value = String(Math.round(100 * (i > 0 ? i : steps.length / 2) / (steps.length - 1)));
+    input.oninput = () => paintSun();
+    map.on('moveend', () => { if (map.getLayoutProperty('sun', 'visibility') === 'visible') paintSun(); });
+  }
+  const at = steps[Math.round(+input.value / 100 * (steps.length - 1))];
+  const c = map.getCenter(), s = sunPosition(at, c.lat, c.lng);
+  wx.sun = { at, ...s };
+  map.setPaintProperty('sun', 'hillshade-illumination-direction', s.az);
+  map.setPaintProperty('sun', 'hillshade-illumination-altitude', Math.max(1, s.alt));
+  document.getElementById('sun-label').textContent = `${new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · sun ${Math.round(s.alt)}° up, from the ${ASPECTS[sectorOf(s.az)]}`;
+  renderKeyList();
+}
 async function loadSnowFc() {
   document.querySelectorAll('[data-wpcday]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.wpcday === wx.fcDay)));
   document.querySelectorAll('[data-wpcin]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.wpcin === wx.fcIn)));
@@ -855,6 +897,9 @@ function applyLayerToggles() {
   vis(['ates'], on('ates'));
   vis(['radar'], on('radar'));
   vis(['snowdepth'], on('snowdepth'));
+  vis(['sun'], on('sun'));
+  document.getElementById('sun-opts').hidden = !on('sun');
+  if (on('sun')) paintSun();
   vis(['snotel-pt', 'snotel-label'], on('snotel'));
   if (on('snotel')) loadSnotel();
   vis(['snowfc-fill', 'snowfc-line'], on('snowfc'));
@@ -904,6 +949,7 @@ function renderKeyList() {
     on('radar') && ['<i class="sw-ramp" style="background:linear-gradient(90deg,#04e9e7,#01c501,#fdf802,#fd9500,#fd0000)"></i>', `Radar, light to heavy (NEXRAD via Iowa Environmental Mesonet${wx.radarAt ? `, ${fmtTime(wx.radarAt)}` : ''})`],
     on('snowfc-fill') && ['<i class="sw-ramp" style="background:linear-gradient(90deg,#9ecbff,#3d7bff,#b04bff)"></i>', `Chance of ${wx.fcIn}"+ snow, ${wx.fc?.start ? `${fmtTime(wx.fc.start)} to ${fmtTime(wx.fc.end)}` : `day ${wx.fcDay}`}: 10%, 40%, 70% (NOAA WPC)`],
     on('snotel-pt') && ['<i class="sw-ramp" style="background:linear-gradient(90deg,#8796a8,#9ecbff,#3d7bff,#b04bff)"></i>', `SNOTEL stations: depth, and new snow in 3 days (0, 1", 6", 12"+)${wx.snotelDate ? `, readings of ${new Date(wx.snotelDate + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ''}; tap one`],
+    on('sun') && wx.sun && ['<i class="sw-ramp" style="background:linear-gradient(90deg,#0c1a3c,#5a6270,#ffd27a)"></i>', wx.sun.alt > 0 ? `Sun at ${fmtTime(wx.sun.at)}: ${Math.round(wx.sun.alt)}° up from the ${ASPECTS[sectorOf(wx.sun.az)]}; bright = facing it (ridges' shadows not drawn)` : `Sun down at ${fmtTime(wx.sun.at)}`],
     on('snowdepth') && ['<i class="sw-ramp" style="background:linear-gradient(90deg,#abc1bf,#63a9cb,#3c3fc2,#7d01bb,#b404b1,#8b4545)"></i>', 'Snow depth: 2", 10", 3 ft, 8 ft, 16 ft+ (NOAA NOHRSC model, daily, ~1 km)'],
     document.querySelector('.alta-marker') && ['<b class="am-mono">AL</b>', 'Alta: snow forecast, next 5 days (tap)'],
     on('track-line') && map.querySourceFeatures('track').length > 0 && ['<i class="sw-line" style="background:#ff5a5a"></i>', 'Your recorded track'],

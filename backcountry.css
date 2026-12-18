@@ -454,3 +454,6 @@ html.avy-open .tabbar { visibility: hidden; }
 .trip-gpx { border: 0; background: none; color: var(--accent); font: inherit; font-size: var(--fs-xs); font-weight: 800; padding: 0 6px; cursor: pointer; }
 .offline-row { display: flex; gap: 8px; }
 .offline-row #tour-gpx { flex: 0 0 auto; }
+
+#sun-time { width: 100%; accent-color: #ffd27a; }
+#sun-label { font-size: var(--fs-xs); font-weight: 600; }

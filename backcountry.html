@@ -141,6 +141,11 @@
           <div class="seg" role="group" aria-label="Day"><button data-wpcday="1">Day 1</button><button data-wpcday="2">Day 2</button><button data-wpcday="3">Day 3</button></div>
           <div class="seg" role="group" aria-label="At least"><button data-wpcin="4">4"+</button><button data-wpcin="8">8"+</button><button data-wpcin="12">12"+</button></div>
         </div>
+        <button class="mrow opt" data-layer="sun" aria-pressed="false"><span>Sun and shade</span><b class="sw"></b></button>
+        <div class="wx-opts" id="sun-opts" hidden>
+          <input type="range" id="sun-time" min="0" max="100" step="1" aria-label="Time of day">
+          <small id="sun-label" class="muted"></small>
+        </div>
         <button class="mrow opt" data-layer="snowdepth" aria-pressed="false"><span>Snow depth</span><b class="sw"></b></button>
         <button class="mrow opt" data-layer="snotel" aria-pressed="false"><span>Snow stations</span><b class="sw"></b></button>
       </div>
