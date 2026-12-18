@@ -219,6 +219,13 @@ function renderObserved(data) {
   const depth = series('SNWD'), swe = series('WTEQ'), prec = series('PREC'), tobs = series('TOBS');
   const byDate = arr => Object.fromEntries(arr.map(v => [v.date.slice(0, 10), v.value]));
   const D = byDate(depth), P = byDate(prec), T = byDate(tobs), S = byDate(swe);
+  // Season vs normal: the latest reading against the station's median for that date
+  const vsMedian = arr => {
+    const v = arr.filter(x => x.value != null).at(-1);
+    if (!v) return '';
+    // A station needs a long record for a median (Atwater, from 2022, has none yet)
+    return v.median > 0 ? `<small class="vs ${v.value >= v.median ? 'up' : 'down'}">${Math.round(100 * v.value / v.median)}% of median</small>` : '<small class="vs">no median yet</small>';
+  };
   const dates = Object.keys(D).sort();
   const daily = dates.slice(1).map((dt, i) => {
     const prev = dates[i];
@@ -234,8 +241,8 @@ function renderObserved(data) {
     <div class="obs-tiles">
       <div class="tile"><b>${latest?.depth ?? '–'}"</b><span>Snow depth</span></div>
       <div class="tile"><b>${latest?.change == null ? '–' : (latest.change > 0 ? '+' : '') + latest.change + '"'}</b><span>24 h change</span></div>
-      <div class="tile"><b>${S[dates.at(-1)] ?? '–'}"</b><span>Snow water</span></div>
-      <div class="tile"><b>${P[dates.at(-1)] ?? '–'}"</b><span>Season precip</span></div>
+      <div class="tile"><b>${S[dates.at(-1)] ?? '–'}"</b><span>Snow water</span>${vsMedian(swe)}</div>
+      <div class="tile"><b>${P[dates.at(-1)] ?? '–'}"</b><span>Season precip</span>${vsMedian(prec)}</div>
     </div>
     <div class="obs-groups">${['Last 5 days', '6–10 days ago', '11–15 days ago'].map((lbl, i) => {
       const g = sums[i];

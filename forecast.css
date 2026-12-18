@@ -314,3 +314,8 @@ html.lb-open, html.lb-open body { overflow: hidden; }
 .alert-msg { color: var(--accent); font-weight: 600; }
 /* Three marks beside the status on a phone: the time alone, without "updated" */
 @media (max-width: 480px) { .sub .wide { display: none; } .mark { width: 28px; } }
+
+/* Season vs normal under the snow-water and season-precip tiles */
+.tile .vs { display: block; font-size: var(--fs-xs); font-weight: 700; margin-top: 2px; color: var(--faint); }
+.tile .vs.up { color: #6fd3a0; }
+.tile .vs.down { color: #f0a35e; }
