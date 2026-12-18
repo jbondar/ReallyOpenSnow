@@ -402,3 +402,25 @@ html.avy-open .tabbar { visibility: hidden; }
 /* the scale reads as part of the map's controls, not as another label on it */
 .maplibregl-ctrl-scale { border-radius: 6px; font-size: 10px; opacity: 0.85; }
 .id-src { font-size: 11px; color: var(--faint); }
+
+/* ---------- any US avalanche center's zone (risk.js renderZone) ---------- */
+.avy-bands { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: var(--fs-sm); }
+.avy-bands th { font-size: var(--fs-xs); color: var(--muted); font-weight: 700; text-align: center; padding: 2px 4px; }
+.avy-bands td { padding: 4px; border-top: 1px solid var(--line); }
+.avy-bands td:not(:first-child) { text-align: center; width: 72px; }
+.avy-bands i { display: inline-grid; place-items: center; min-width: 30px; height: 24px; border-radius: 7px; font-style: normal; font-weight: 800; background: var(--surface-3); }
+.avy-bottom { margin: 10px 0; padding: 10px 12px; border-radius: 12px; background: var(--surface-3); font-size: var(--fs-sm); }
+.avy-bottom b { display: block; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.avy-bottom p, .avy-prob p, .avy-disc p { margin: 6px 0 0; line-height: 1.45; }
+.avy-prob, .avy-disc { border-top: 1px solid var(--line); padding: 8px 0; font-size: var(--fs-sm); }
+.avy-prob summary { display: flex; align-items: center; gap: 12px; cursor: pointer; list-style: none; }
+.avy-prob summary::-webkit-details-marker { display: none; }
+.avy-prob summary span { display: grid; }
+.avy-prob summary small { color: var(--muted); text-transform: capitalize; }
+.prob-rose { width: 76px; height: 76px; flex: none; }
+.prob-rose path { stroke: var(--surface); stroke-width: 1; }
+.rose-l text { fill: var(--muted); font-size: 8px; font-weight: 700; text-anchor: middle; }
+.avy-disc summary { cursor: pointer; font-weight: 700; }
+.avy-by { font-size: var(--fs-xs); margin: 8px 0; }
+.id-zone { font-size: 12.5px; }
+.id-probs { font-size: 12.5px; padding: 6px 8px; border-radius: 8px; background: var(--surface-3); }
