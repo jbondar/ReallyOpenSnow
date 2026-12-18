@@ -46,6 +46,7 @@
       <button id="tm-open" class="tm-open" aria-label="Open the tour"></button>
       <button id="tm-clear" class="tm-clear" aria-label="Clear the tour"><i data-icon="close"></i></button>
     </div>
+    <div id="draw-bar" class="draw-bar" hidden aria-live="polite"></div>
   </div>
 
   <!-- the menu: closed until asked for, one page at a time (Menu › Tours › canyon › tour, Base map, Shading › Rose, Layers) -->
@@ -64,6 +65,9 @@
         <button class="mrow" data-go="base"><i data-icon="map"></i><span>Base map</span><em id="m-base"></em></button>
         <button class="mrow" data-go="shade"><i data-icon="slope"></i><span>Shading</span><em id="m-shade"></em></button>
         <button class="mrow" data-go="layers"><i data-icon="layers"></i><span>Layers</span><em id="m-layers"></em></button>
+        <button class="mrow" id="draw-row"><i data-icon="route"></i><span>Draw a route</span><em>measure</em></button>
+        <button class="mrow" id="gpx-row"><i data-icon="save"></i><span>Open a GPX file</span></button>
+        <input type="file" id="gpx-file" accept=".gpx,application/gpx+xml,application/xml,text/xml" hidden>
       </nav>
       <nav class="mlinks" aria-label="Sections">
         <a href="./" data-up><i data-icon="home"></i><span>Home</span></a>
@@ -94,7 +98,7 @@
           <details><summary>Hazards</summary><div id="route-checks" class="checks"></div></details>
           <div id="tour-guide" class="guide"></div>
         </div>
-        <div class="offline-row"><button id="save-offline" class="cta"><i data-icon="save"></i><span></span></button></div>
+        <div class="offline-row"><button id="save-offline" class="cta"><i data-icon="save"></i><span></span></button><button id="tour-gpx" class="cta">GPX</button></div>
       </div>
     </section>
 
