@@ -30,6 +30,24 @@ const isTerrain = u => u.origin === location.origin && u.pathname.startsWith('/t
 // The site answers a page's .html address with a redirect to its short one (/resorts.html -> /resorts),
 // and Safari won't show a page a service worker hands it with a redirect inside ("Response served by
 // service worker has redirections"), so the cache keeps a plain copy without it
+// Powder alerts (worker/alerts.js): show the message; a tap opens its forecast, in an open window if there is one
+self.addEventListener('push', e => {
+  let m = {};
+  try { m = e.data ? e.data.json() : {}; } catch { m = { title: e.data?.text() }; }
+  e.waitUntil(self.registration.showNotification(m.title || 'ReallyOpenSnow', {
+    body: m.body || '', tag: m.tag || 'powder', icon: 'icon-192.png', badge: 'icon-192.png', data: { url: m.url || '/' },
+  }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = new URL(e.notification.data?.url || '/', location.origin);
+  if (url.origin !== location.origin) return;
+  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(ws => {
+    const w = ws.find(w => new URL(w.url).origin === location.origin);
+    return w ? w.navigate(url.href).then(w2 => (w2 || w).focus()) : clients.openWindow(url.href);
+  }));
+});
+
 const bare = async r => new Response(await r.blob(), { status: r.status, statusText: r.statusText, headers: r.headers });
 const plain = r => r.redirected ? bare(r) : r;
 

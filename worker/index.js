@@ -18,6 +18,12 @@ import calib from '../data/alta_calibration.json';
 import resortsCfg from '../data/resorts.json';
 import { searchPlaces, spotInfo, spotCoords, norm } from './places.js';
 import { avyZones, avyForecast, avyAt } from './avy.js';
+import { cleanSubscription, saveSubscription, dropSubscription, confirmPush, publicKey, powderAlerts } from './alerts.js';
+import calibBrighton from '../data/brighton_calibration.json';
+import calibPalisades from '../data/palisades_calibration.json';
+import calibSnowbird from '../data/snowbird_calibration.json';
+import calibSolitude from '../data/solitude_calibration.json';
+const CALIBS = { alta: calib, brighton: calibBrighton, palisades: calibPalisades, snowbird: calibSnowbird, solitude: calibSolitude };
 
 const { MODELS, ENSEMBLES, POINT, ATWATER, TZ, HOURLY_VARS, omQuery, getJSON, getForecast, build, rollingTempBias, localKey, dateOf, addDays, skiDay } = globalThis;
 const LEADS = [1, 2, 3, 4, 5, 6, 7];
@@ -74,6 +80,24 @@ export default {
     if (url.pathname === '/api/camtimes' && resort) return edgeCached(request, `/api/camtimes?r=${resort.id}`, 60, () => camTimes(resort));
     if (url.pathname === '/api/local' && resort?.local) return edgeCached(request, `/api/local?r=${resort.id}`, 1800, () => localPosts(resort.local));
     if (url.pathname === '/api/video' && resort?.video) return edgeCached(request, `/api/video?r=${resort.id}`, 1800, () => latestVideos(resort.video));
+    // Powder alerts (worker/alerts.js): the site's push key, and a phone's choice of places and amount
+    if (url.pathname === '/api/push/key') return json({ key: await publicKey(env) });
+    if (url.pathname === '/api/push/subscribe' && request.method === 'POST') {
+      const body = await request.json().catch(() => null);
+      const c = cleanSubscription(body, RESORTS);
+      if (c.error) return json(c);
+      const saved = await saveSubscription(env, c);
+      if (saved.isNew) await confirmPush(env, c.sub, c.places.length).catch(() => {});
+      return json(saved);
+    }
+    if (url.pathname === '/api/push/unsubscribe' && request.method === 'POST') {
+      const body = await request.json().catch(() => null);
+      return json(await dropSubscription(env, body?.endpoint));
+    }
+    if (url.pathname === '/api/alerts' && request.method === 'POST') {
+      if (!env.RUN_KEY || request.headers.get('x-run-key') !== env.RUN_KEY) return new Response('Forbidden', { status: 403 });
+      return json(await powderAlerts(env, RESORTS, CALIBS));
+    }
     if (url.pathname === '/api/run' && request.method === 'POST') {
       if (!env.RUN_KEY || request.headers.get('x-run-key') !== env.RUN_KEY) return new Response('Forbidden', { status: 403 });
       return json(await nightly(env));
@@ -105,6 +129,7 @@ async function nightly(env) {
   await Promise.all([settle('temperature', learnTemp(env, today)), settle('observed', observed(env, today)), settle('wind', windObs(env))]);
   await settle('snapshot', snapshot(env, today));
   await settle('corrections', learnWind(env));
+  await settle('alerts', powderAlerts(env, RESORTS, CALIBS));
   return report;
 }
 

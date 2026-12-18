@@ -20,7 +20,7 @@
     <a href="resorts" class="icon-btn" data-up aria-label="All resorts"><i data-icon="back"></i></a>
     <div class="topbar-title">
       <span id="badge" class="badge"></span>
-      <div><div class="title-row"><h1 id="rname">&nbsp;</h1><span id="social"></span></div><div class="sub-row"><p class="sub" id="status">Loading…</p><span class="marks"><button class="mark star" id="save" aria-pressed="false" aria-label="Save to my list"><i data-icon="star"></i></button><button class="mark homebtn" id="sethome" aria-pressed="false" aria-label="Make this my home forecast"><i data-icon="home"></i></button></span></div></div>
+      <div><div class="title-row"><h1 id="rname">&nbsp;</h1><span id="social"></span></div><div class="sub-row"><p class="sub" id="status">Loading…</p><span class="marks"><button class="mark star" id="save" aria-pressed="false" aria-label="Save to my list"><i data-icon="star"></i></button><button class="mark homebtn" id="sethome" aria-pressed="false" aria-label="Make this my home forecast"><i data-icon="home"></i></button><button class="mark bellbtn" id="alertbtn" aria-expanded="false" aria-controls="alert-pop" aria-label="Powder alerts"><i data-icon="bell"></i></button></span></div></div>
     </div>
     <div class="topbar-actions">
       <button class="icon-btn" id="find" aria-label="Search places" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
@@ -29,6 +29,7 @@
     </div>
   </header>
   <div class="fc-search" id="fc-search" hidden><div data-search></div></div>
+  <div class="alert-pop" id="alert-pop" hidden></div>
   <nav class="tabs" role="tablist" aria-label="Forecast">
     <a href="#snow" role="tab" data-tab="snow" aria-selected="true">Snow</a><a href="#hourly" role="tab" data-tab="hourly">Hourly</a><a href="#cams" role="tab" data-tab="cams">Cams</a><a href="#map" role="tab" data-tab="map" hidden>Map</a><a href="#report" role="tab" data-tab="report">Report</a><a href="#models" role="tab" data-tab="models">Models</a>
   </nav>
