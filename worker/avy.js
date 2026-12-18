@@ -18,6 +18,22 @@ async function getJSON(url, UA) {
   return r.json();
 }
 
+// The zone a point is in (ray casting on each ring; holes count as outside), with today's rating
+const inRing = (x, y, ring) => {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+};
+const inPoly = (x, y, rings) => inRing(x, y, rings[0]) && !rings.slice(1).some(h => inRing(x, y, h));
+export async function avyAt(lat, lon, UA) {
+  const z = await avyZones(UA);
+  const f = z.features.find(f => f.geometry.type === 'Polygon' ? inPoly(lon, lat, f.geometry.coordinates) : f.geometry.coordinates.some(p => inPoly(lon, lat, p)));
+  return { zone: f ? f.properties : null };
+}
+
 export async function avyZones(UA) {
   const d = await getJSON(`${AVY}/products/map-layer`, UA);
   return {

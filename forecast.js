@@ -358,6 +358,15 @@ window.addEventListener('resize', () => { if (!$('t-map').hidden && tm.ready) ma
 // only). Each draws on its own; one that fails leaves its part out.
 function loadExtras() {
   renderSocial();
+  // The avalanche forecast zone this point is in, with today's rating; opens the map there
+  getJSON(`api/avyat?lat=${R.point.lat.toFixed(3)}&lon=${R.point.lon.toFixed(3)}`).then(({ zone: z }) => {
+    if (!z) return;
+    const g = DANGER[z.level];
+    const rating = z.off ? 'Off season' : g ? `${z.level} ${g.name}` : 'No rating';
+    $('avy-strip').innerHTML = `<a class="avy-strip" href="backcountry?at=${R.point.lat.toFixed(4)},${R.point.lon.toFixed(4)}#avalanche">
+      <span class="avs-l">Avalanche</span><b style="${g && !z.off ? `background:${g.color};color:${g.ink}` : ''}">${rating}</b>
+      <span class="avs-z">${esc(z.center_id)} · ${esc(z.name)}</span>${ICON.chev}</a>`;
+  }).catch(() => {});
   if (R.id === 'alta') getJSON('api/report').then(r => {
     if (r.error || r.last24 == null) return;
     $('alta24').innerHTML = `Alta 24 h <b>${Math.round(r.last24)}"</b>`;
