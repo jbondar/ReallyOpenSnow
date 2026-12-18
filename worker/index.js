@@ -63,6 +63,11 @@ export default {
       if (!/^[A-Z]{2,8}$/.test(c) || !/^\d{1,6}$/.test(z)) return json({ error: 'center and zone are needed' });
       return edgeCached(request, `/api/avyforecast?center=${c}&zone=${z}`, 900, () => avyForecast(c, z, UA));
     }
+    if (url.pathname === '/api/wpcsnow') {
+      const day = +url.searchParams.get('day'), inch = +url.searchParams.get('in');
+      if (![1, 2, 3].includes(day) || ![4, 8, 12].includes(inch)) return json({ error: 'day 1-3 and in 4, 8 or 12' });
+      return edgeCached(request, `/api/wpcsnow?day=${day}&in=${inch}`, 1800, () => wpcSnow(day, inch));
+    }
     if (url.pathname === '/api/runs') return edgeCached(request, '/api/runs', 600, modelRuns);
     if (url.pathname === '/api/places') {
       const q = norm(url.searchParams.get('q') || '').slice(0, 60);
@@ -697,4 +702,21 @@ async function localPosts(local) {
     } catch { /* the link still shows */ }
     return out;
   }));
+}
+
+// WPC's winter weather outlook: where there's at least a 10% / 40% / 70% chance of 4, 8 or 12 inches
+// of snow, for each of the next three days (00Z to 00Z), from NOAA's map service as plain polygons
+async function wpcSnow(day, inch) {
+  const layer = (day - 1) * 5 + { 4: 1, 8: 2, 12: 3 }[inch];
+  const url = `https://mapservices.weather.noaa.gov/vector/rest/services/precip/wpc_prob_winter_precip/MapServer/${layer}/query?where=1%3D1&outFields=outlook,dn,issue_time,start_time,end_time&f=geojson&geometryPrecision=3&outSR=4326`;
+  const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(20000) });
+  if (!r.ok) throw new Error(`WPC: ${r.status}`);
+  const d = await r.json();
+  const f0 = d.features?.[0]?.properties;
+  const utc = s => s ? s.replace(' ', 'T') + 'Z' : null;
+  return {
+    type: 'FeatureCollection', day, inch,
+    issued: utc(f0?.issue_time), start: utc(f0?.start_time), end: utc(f0?.end_time),
+    features: (d.features || []).map(f => ({ type: 'Feature', geometry: f.geometry, properties: { level: f.properties.dn } })),
+  };
 }
