@@ -141,11 +141,13 @@ const TERRAIN_EXAG = 1.4, ANALYSIS_OPACITY = 0.6, MAX_ZOOM = 19;
 const TILE_PX = devicePixelRatio >= 1.5 ? 512 : 256;
 const basemap = () => store.get('basemap', 'photo');
 
+// backcountry?at=lat,lon (a forecast page's avalanche link) opens the map there
+const AT = (() => { const m = new URLSearchParams(location.search).get('at')?.match(/^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/); return m ? [+m[1], +m[2]] : null; })();
 let map;
 try { map = new maplibregl.Map({
   container: 'map',
-  center: store.get('center', [-111.655, 40.595]),
-  zoom: store.get('zoom', 12.3),
+  center: AT ? [AT[1], AT[0]] : store.get('center', [-111.655, 40.595]),
+  zoom: AT ? 12.5 : store.get('zoom', 12.3),
   pitch: store.get('pitch', 55),
   bearing: store.get('bearing', 15),
   maxPitch: 80,

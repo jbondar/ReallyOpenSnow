@@ -17,7 +17,7 @@ import '../forecast-data.js';
 import calib from '../data/alta_calibration.json';
 import resortsCfg from '../data/resorts.json';
 import { searchPlaces, spotInfo, spotCoords, norm } from './places.js';
-import { avyZones, avyForecast } from './avy.js';
+import { avyZones, avyForecast, avyAt } from './avy.js';
 
 const { MODELS, ENSEMBLES, POINT, ATWATER, TZ, HOURLY_VARS, omQuery, getJSON, getForecast, build, rollingTempBias, localKey, dateOf, addDays, skiDay } = globalThis;
 const LEADS = [1, 2, 3, 4, 5, 6, 7];
@@ -47,6 +47,11 @@ export default {
     if (dm) return elevationTile(request, +dm[1], +dm[2], +dm[3]);
     // Every US avalanche center (worker/avy.js): zones with today's rating, and one zone's forecast
     if (url.pathname === '/api/avyzones') return edgeCached(request, '/api/avyzones', 900, () => avyZones(UA));
+    if (url.pathname === '/api/avyat') {
+      const c = spotCoords(url.searchParams.get('lat'), url.searchParams.get('lon'));
+      if (!c) return json({ error: 'lat and lon must be a place in the US' });
+      return edgeCached(request, `/api/avyat?lat=${c.lat}&lon=${c.lon}`, 900, () => avyAt(c.lat, c.lon, UA));
+    }
     if (url.pathname === '/api/avyforecast') {
       const c = url.searchParams.get('center') || '', z = url.searchParams.get('zone') || '';
       if (!/^[A-Z]{2,8}$/.test(c) || !/^\d{1,6}$/.test(z)) return json({ error: 'center and zone are needed' });
