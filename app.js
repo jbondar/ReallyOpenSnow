@@ -281,7 +281,7 @@ map.once('style.load', async () => {
   // Shading is worked out to zoom 18, past the elevation data's 15, by blending its gradient (dem.js sampleGrad)
   map.addSource('analysis', { type: 'raster', tiles: analysisTiles(), tileSize: 256, minzoom: 11, maxzoom: 18 });
   map.addLayer({ id: 'analysis', type: 'raster', source: 'analysis', paint: { 'raster-opacity': ANALYSIS_OPACITY, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } });
-  // Avalanche terrain tiles from tools/terrain_wasatch.py (data to zoom 14, drawn smooth to 18 by dem.js terrainGrid)
+  // Avalanche terrain tiles from tools/terrain_wasatch.py (data to zoom 13, drawn smooth to 18 by dem.js terrainGrid)
   for (const id of ['ates', 'runout']) {
     map.addSource(id, { type: 'raster', tiles: [`wbca://${id}/{z}/{x}/{y}?p=${TILE_PX}`], tileSize: 256, minzoom: RUNOUT_MIN_Z, maxzoom: 18 });
     map.addLayer({ id, type: 'raster', source: id, layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.55, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } });
@@ -395,14 +395,15 @@ map.on('click', e => {
 // signal; UAC's outlines from the app itself if neither
 const DANGER_FILL = ['match', ['get', 'level'], 1, '#50b848', 2, '#fff200', 3, '#f7941e', 4, '#ed1c24', 5, '#231f20', 'rgba(0,0,0,0)'];
 async function loadAvyZones() {
-  let z = null;
+  let z = null, savedAt = null;
   try {
     const r = await fetch('api/avyzones', { signal: AbortSignal.timeout(15000) });
     z = await r.json();
     if (!z.features?.length) throw new Error(z.error || 'no zones');
     store.set('avyzones', { at: Date.now(), z });
   } catch {
-    z = store.get('avyzones', null)?.z;
+    const s = store.get('avyzones', null);
+    z = s?.z; savedAt = s?.at || null;
     if (!z) {
       z = await fetch('data/uac_zones.geojson').then(r => r.json());
       z.features.forEach(f => Object.assign(f.properties, { center_id: 'UAC', center: 'Utah Avalanche Center', level: null }));
@@ -410,7 +411,11 @@ async function loadAvyZones() {
   }
   z.features.forEach(f => {
     const p = f.properties;
-    p.rating = p.off ? 'Off season' : DANGER[p.level] ? `${p.level} ${DANGER[p.level].name}` : 'No rating';
+    // A rating past its end time is never shown as current: no colour, and "Expired" in its place
+    p.expired = !p.off && DANGER[p.level] && zoneExpired(p);
+    if (p.expired) { p.was = p.level; p.level = null; }
+    if (savedAt) p.savedAt = savedAt;
+    p.rating = p.off ? 'Off season' : p.expired ? 'Expired: check the center' : DANGER[p.level] ? `${p.level} ${DANGER[p.level].name}${savedAt ? ' (saved)' : ''}` : 'No rating';
   });
   return z;
 }
@@ -945,6 +950,11 @@ function renderKeyList() {
     on('tours-pin') && ['<i class="sw-pin"></i>', 'Tour objective'],
     state.route?.length > 1 && ['<i class="sw-line" style="background:#ffcf4a"></i>', 'Your picked tour'],
     on('avy-line') && ['<i class="sw-box" style="border-color:#ff3b6b;background:rgba(255,59,107,.18)"></i>', 'Avalanche paths (1989 survey; tap one)'],
+    (on('ates') || on('runout') || state.mode === 'safe') && (() => {
+      const c = map.getCenter(), r = runoutRegionAt(c.lng, c.lat);
+      return ['<i class="sw-tap">◬</i>', r ? `Terrain class and runout: ${r[0]} (AutoATES method, modelled, not field-checked)`
+        : 'No terrain class or runout model here. Modelled: Central Wasatch, Lake Tahoe, and Colorado (Front Range and Summit County, Cameron Pass, Steamboat, Aspen, Crested Butte, Red Mountain Pass, Wolf Creek Pass)'];
+    })(),
     on('zones-line') && ['<i class="sw-dash"></i>', "Avalanche forecast zone, tinted with today's rating (every US center)"],
     on('radar') && ['<i class="sw-ramp" style="background:linear-gradient(90deg,#04e9e7,#01c501,#fdf802,#fd9500,#fd0000)"></i>', `Radar, light to heavy (NEXRAD via Iowa Environmental Mesonet${wx.radarAt ? `, ${fmtTime(wx.radarAt)}` : ''})`],
     on('snowfc-fill') && ['<i class="sw-ramp" style="background:linear-gradient(90deg,#9ecbff,#3d7bff,#b04bff)"></i>', `Chance of ${wx.fcIn}"+ snow, ${wx.fc?.start ? `${fmtTime(wx.fc.start)} to ${fmtTime(wx.fc.end)}` : `day ${wx.fcDay}`}: 10%, 40%, 70% (NOAA WPC)`],
@@ -979,19 +989,23 @@ async function identify(lngLat, place) {
   const ft = s ? Math.round(s.elev * FT) : place?.ft;
   const sp = { id: spotId(lat, lng), name: place?.name, k: place?.k, ft: place?.ft || ft, area: [place?.area, place?.st].filter(Boolean).join(', ') || undefined, lat: +lat.toFixed(3), lon: +lng.toFixed(3) };
   const chip = lvl => DANGER[lvl] ? `<i class="id-chip" style="${chipStyle(lvl)}">${lvl} ${DANGER[lvl].name}</i>` : '';
-  const zoneLine = z ? `${esc(z.center)} · ${esc(z.name)}: ${z.off ? 'off season' : chip(z.level) || 'no rating'}` : 'Outside every US avalanche forecast zone';
+  const zoneLine = z ? `${esc(z.center)} · ${esc(z.name)}: ${z.off ? 'off season' : z.expired ? '<b>forecast expired</b>' : chip(z.level) || 'no rating'}` : 'Outside every US avalanche forecast zone';
+  const zoneSrc = z ? `<a class="id-orig" href="${esc(avySource(z))}" target="_blank" rel="noopener">Read the original ${esc(z.center_id)} forecast ↗</a>${avyStatus(z) ? `<div class="id-stale">${esc(avyStatus(z))}</div>` : ''}` : '';
+  // The modelled terrain class here (only where tools/terrain_wasatch.py has been run)
+  const tr = runoutRegionAt(lng, lat) ? await terrainAt(lng, lat).catch(() => null) : null;
+  const terrLine = tr ? `<div class="id-terr">Terrain class (modelled): <b>${['Non-avalanche', 'Simple', 'Challenging', 'Complex', 'Extreme'][tr.ates]}</b>${tr.runout === 3 ? ' · start zone' : tr.runout === 2 ? ' · in typical runout reach' : tr.runout === 1 ? ' · in big-event runout reach' : ''}. <a href="https://github.com/jbondar/ReallyOpenSnow#data-rule" target="_blank" rel="noopener">A computer model (AutoATES method), not a field-checked ATES map ↗</a></div>` : '';
   const draw = avyHtml => pop.setHTML(`${title}
     ${s ? `<div>${fmt(ft)} ft · <b>${fmt(s.slope)}°</b> slope · faces ${aspectLabel(s.aspect)}</div>` : ''}
-    <div class="id-zone">${zoneLine}</div>${avyHtml || ''}
-    <div class="id-src">Terrain: USGS 3DEP elevation (AWS Terrain Tiles), slope from its ~7 m grid${z?.level ? ` · rating: ${esc(z.center)} via avalanche.org, issued ${esc(new Date(z.start).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}` : ''}</div>
+    <div class="id-zone">${zoneLine}</div>${avyHtml || ''}${zoneSrc}${terrLine}
+    <div class="id-src">Terrain: USGS 3DEP elevation (AWS Terrain Tiles), slope from its ~7 m grid${z?.level ? ` · rating: ${esc(z.center)} via avalanche.org, valid from ${esc(avyWhen(z.start))} to ${esc(avyWhen(z.end) || 'a time not given')}` : ''}</div>
     <div class="id-acts"><a class="id-act" href="${esc(spotHref(sp))}">Snow forecast</a><button class="id-act" data-save>${isSaved(sp.id) ? 'Saved ✓' : 'Save spot'}</button></div>`)
     .getElement().querySelector('[data-save]')?.addEventListener('click', ev => { saveSpot(sp); ev.currentTarget.textContent = 'Saved ✓'; });
   draw(); keepInView(pop);
-  if (!z || z.off || !s || typeof avyForecastFor !== 'function') return;
+  if (!z || z.off || z.expired || !s || typeof avyForecastFor !== 'function') return;
   // The zone's problems that include this slope's aspect (and its elevation band, where the center
   // gives the band's range in feet)
   const f = await avyForecastFor(z).catch(() => null);
-  if (!f?.detail || !pop.isOpen()) return;
+  if (!f?.detail || !pop.isOpen() || (f.expires && Date.now() > avyTime(f.expires))) return;
   const asp = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][sectorOf(s.aspect)];
   const band = ['upper', 'middle', 'lower'].find(k => f.bands[k]?.lo != null && ft >= f.bands[k].lo && ft <= f.bands[k].hi);
   const today = f.danger.find(d => d.day === 'current') || f.danger[0];
@@ -1001,8 +1015,8 @@ async function identify(lngLat, place) {
   const bandTxt = k => f.bands[k]?.name?.split(' · ')[0] || k;
   draw(`${band && today ? `<div>Its band (${esc(bandTxt(band))}): ${chip(today[band])}</div>` : ''}
     <div class="id-probs">${s.slope < 20 ? `<span class="muted">Under 20°: avalanches rarely start here, but check what's above.</span><br>` : ''}${hits.length
-      ? `On ${ASPECTS[sectorOf(s.aspect)]}-facing slopes today: ${hits.map(({ pr, at }) => `<b>${esc(pr.name)}</b> (${esc(pr.likelihood || '')}${pr.size.length ? `, size ${pr.size.join('–')}` : ''}${band ? '' : `; ${at.map(bandTxt).map(esc).join(', ')}`})`).join(' · ')}`
-      : f.problems.length ? `None of today's ${f.problems.length} listed problem${f.problems.length > 1 ? 's are' : ' is'} on ${ASPECTS[sectorOf(s.aspect)]}-facing slopes${band ? ' at this height' : ''}.` : 'No avalanche problems listed today.'}</div>`);
+      ? `Problems the forecast's roses put on ${ASPECTS[sectorOf(s.aspect)]}-facing slopes${band ? ' at this height' : ''}: ${hits.map(({ pr, at }) => `<b>${esc(pr.name)}</b> (${esc(pr.likelihood || '')}${pr.size.length ? `, size ${pr.size.join('–')}` : ''}${band ? '' : `; ${at.map(bandTxt).map(esc).join(', ')}`})`).join(' · ')}`
+      : f.problems.length ? `None of the forecast's ${f.problems.length} listed problem${f.problems.length > 1 ? 's are' : ' is'} on ${ASPECTS[sectorOf(s.aspect)]}-facing slopes${band ? ' at this height' : ''}. That doesn't make it safe: read the forecast.` : 'No avalanche problems listed today.'}<br><small class="muted">Matched by this app from ${esc(f.author ? `${f.author}'s` : 'the')} forecast issued ${esc(avyWhen(f.published))}.</small></div>`);
 }
 function bindSearch() {
   const btn = document.getElementById('find-btn'), bar = document.getElementById('bc-search');
@@ -1092,7 +1106,7 @@ function routeGeoJSON() {
   return { type: 'FeatureCollection', features: state.route.length > 1 ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: state.route }, properties: {} }] : [] };
 }
 
-// Avalanche terrain at a point from the zoom-14 terrain tile: { runout, ates }, or null outside the model
+// Avalanche terrain at a point from the zoom-13 terrain tile: { runout, ates }, or null outside the model
 async function terrainAt(lng, lat) {
   const t = lngLatToTile(lng, lat, RUNOUT_MAX_Z);
   const tile = await terrainTileRaw(RUNOUT_MAX_Z, t.x, t.y);

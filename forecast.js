@@ -370,11 +370,12 @@ function loadExtras() {
   renderLocal(avyP);
   avyP.then(({ zone: z }) => {
     if (!z) return;
-    const g = DANGER[z.level];
-    const rating = z.off ? 'Off season' : g ? `${z.level} ${g.name}` : 'No rating';
-    $('avy-strip').innerHTML = `<a class="avy-strip" href="backcountry?at=${R.point.lat.toFixed(4)},${R.point.lon.toFixed(4)}#avalanche">
+    const expired = !z.off && zoneExpired(z), g = expired ? null : DANGER[z.level];
+    const rating = z.off ? 'Off season' : expired ? 'Expired' : g ? `${z.level} ${g.name}` : 'No rating';
+    $('avy-strip').innerHTML = `<div class="avy-strip"><a class="avs-map" href="backcountry?at=${R.point.lat.toFixed(4)},${R.point.lon.toFixed(4)}#avalanche">
       <span class="avs-l">Avalanche</span><b style="${g && !z.off ? `background:${g.color};color:${g.ink}` : ''}">${rating}</b>
-      <span class="avs-z">${esc(z.center_id)} · ${esc(z.name)}</span>${ICON.chev}</a>`;
+      <span class="avs-z">${esc(z.center_id)} · ${esc(z.name)}</span>${ICON.chev}</a>
+      <a class="avs-orig" href="${esc(avySource(z))}" target="_blank" rel="noopener" title="${esc(z.center)}'s own forecast">${esc(z.center_id)} ${ICON.external}</a></div>`;
   }).catch(() => {});
   if (R.id === 'alta') getJSON('api/report').then(r => {
     if (r.error || r.last24 == null) return;
@@ -396,9 +397,11 @@ async function renderLocal(avyP) {
     const head = `<div class="loc-head"><b>${esc(z.center)}</b><span class="muted">${esc(z.name)}</span></div>`;
     try {
       const f = await getJSON(`api/avyforecast?center=${z.center_id}&zone=${z.id}`);
-      if (f.detail && f.bottom) return `<div class="loc">${head}<p>${esc(f.bottom.split('\n')[0])}</p><a href="${esc(z.link)}" target="_blank" rel="noopener">Full forecast · issued ${esc(new Date(f.published).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }))} ${ext}</a></div>`;
+      const old = f.expires && Date.now() > avyTime(f.expires);
+      if (old) return `<div class="loc">${head}<p><b>The last forecast here expired ${esc(avyWhen(f.expires))}.</b> Check the center for today's.</p><a href="${esc(avySource(z))}" target="_blank" rel="noopener">${esc(z.center)} ${ext}</a></div>`;
+      if (f.detail && f.bottom) return `<div class="loc">${head}<p>${esc(f.bottom.split('\n')[0])}</p><a href="${esc(avySource(z))}" target="_blank" rel="noopener">Full original forecast · issued ${esc(avyWhen(f.published))} ${ext}</a></div>`;
     } catch { /* the link still shows */ }
-    return `<div class="loc">${head}<a href="${esc(z.link)}" target="_blank" rel="noopener">Today's avalanche forecast ${ext}</a></div>`;
+    return `<div class="loc">${head}<a href="${esc(avySource(z))}" target="_blank" rel="noopener">Today's avalanche forecast ${ext}</a></div>`;
   })().catch(() => '');
   const local = R.local?.length ? getJSON(`api/local?r=${R.id}`).catch(() => R.local.map(l => ({ ...l, posts: [] }))) : Promise.resolve([]);
   const [a, ls] = await Promise.all([avy, local]);
