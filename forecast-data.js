@@ -146,7 +146,58 @@ async function loadResorts() {
   }))).catch(e => { resortsP = null; throw e; });
   return resortsP;
 }
-const resortById = async id => { const rs = await loadResorts(); return rs.find(r => r.id === id) || rs[0]; };
+const resortById = async id => {
+  if (String(id).startsWith('@')) return spotById(id);
+  const rs = await loadResorts(); return rs.find(r => r.id === id) || rs[0];
+};
+
+// ---------- spots: any place, from the search (search.js) ----------
+// A spot's id is "@lat,lon" to three decimals. What the search knew about it (name, kind, height) is
+// kept with the saved spots, or comes in the page's address for one opened from a search. What a
+// resort has in data/resorts.json (NWS grid, time zone, nearest SNOTEL) comes from api/spot, and is
+// kept for a month: it doesn't change.
+const SPOTS_KEY = 'wbca.spots', HOME_KEY = 'wbca.home';
+const lstore = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
+};
+const spotId = (lat, lon) => `@${(+lat).toFixed(3)},${(+lon).toFixed(3)}`;
+const savedSpots = () => lstore.get(SPOTS_KEY, []);
+const isSaved = id => savedSpots().some(s => s.id === id);
+const saveSpot = sp => lstore.set(SPOTS_KEY, [...savedSpots().filter(s => s.id !== sp.id), sp]);
+const unsaveSpot = id => lstore.set(SPOTS_KEY, savedSpots().filter(s => s.id !== id));
+// The home spot or resort: the home page shows its forecast first
+const homeId = () => lstore.get(HOME_KEY, null);
+const setHome = id => lstore.set(HOME_KEY, id);
+// What the search knew, as an address for its forecast page
+const spotHref = sp => `forecast?r=${encodeURIComponent(sp.id)}&` + new URLSearchParams(Object.entries({ n: sp.name, k: sp.k, ft: sp.ft, a: sp.area })
+  .filter(([, v]) => v != null && v !== '')).toString();
+const forecastHref = r => r.spot ? spotHref(r.spot) : `forecast?r=${r.id}`;
+
+async function spotById(id) {
+  const [lat, lon] = id.slice(1).split(',').map(Number);
+  const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
+  const fromUrl = q.get('r') === id ? { name: q.get('n'), k: q.get('k'), ft: +q.get('ft') || null, area: q.get('a') } : {};
+  const sp = { id, lat, lon, ...fromUrl, ...savedSpots().find(s => s.id === id) };
+  const infoKey = `wbca.spotinfo.${id}`;
+  let info = lstore.get(infoKey, null);
+  if (!info || Date.now() - info.at > 30 * 86400e3) {
+    try {
+      info = await getJSON(`api/spot?lat=${lat}&lon=${lon}`);
+      if (info.error) throw new Error(info.error);
+      info.at = Date.now(); lstore.set(infoKey, info);
+    } catch (e) { if (!info) throw new Error(`Couldn't look this place up: ${e.message}`); }
+  }
+  const ft = sp.ft || info.ft;
+  const tz = info.tz || TZ;
+  sp.name ||= info.near ? `${lat.toFixed(3)}, ${lon.toFixed(3)} (near ${info.near})` : `${lat.toFixed(3)}, ${lon.toFixed(3)}`;
+  return {
+    id, name: sp.name, spot: sp, tz, nws: info.nws || null, snotel: info.snotel || null,
+    canyon: [SPOT_KIND[sp.k], sp.area || info.near].filter(Boolean).join(' · '),
+    point: { lat, lon, ft: ft || 0, elevM: ft ? Math.round(ft * 0.3048) : undefined, tz },
+  };
+}
+const SPOT_KIND = { r: 'Ski area', n: 'SNOTEL', s: 'Summit', g: 'Pass', b: 'Bowl', d: 'Ridge', t: 'Town' };
 
 // ---------- fetching ----------
 const CACHE_MIN = 20;
@@ -164,7 +215,7 @@ async function getJSON(url, ms = 12000) {
 
 function omQuery(extra, point = POINT) {
   const q = new URLSearchParams({
-    latitude: point.lat, longitude: point.lon, elevation: point.elevM, forecast_days: 16, timezone: point.tz || TZ,
+    latitude: point.lat, longitude: point.lon, ...(point.elevM != null ? { elevation: point.elevM } : {}), forecast_days: 16, timezone: point.tz || TZ,
     temperature_unit: 'fahrenheit', wind_speed_unit: 'mph', precipitation_unit: 'inch', ...extra,
   });
   return q.toString();
@@ -210,18 +261,23 @@ async function fetchAll(force, resortId = 'alta', onSaved) {
   const today = localKey(new Date(), r.tz).slice(0, 10);
   const pt = r.point;
   const jobs = {
-    calib: getJSON(`data/${r.id}_calibration.json`),
+    // A spot has no calibration: its snow comes from the rain/snow split and the Kuchera ratio
+    ...(r.spot ? {} : { calib: getJSON(`data/${r.id}_calibration.json`) }),
     // Temperature and wind corrections re-learned nightly by the scorecard worker, for Alta only
     // (absent when running locally), and Alta's report with the mid-mountain plot's hourly readings
     ...(r.id === 'alta' ? { corrections: getJSON('api/corrections'), report: getJSON('api/report') } : {}),
     // From yesterday, so today's ski day has its evening before (6 pm to midnight) too
     det: getForecast(omQuery({ hourly: HOURLY_VARS.join(','), models: MODELS.map(m => m.id).join(','), past_days: 1 }, pt)),
     ens: getEnsemble(omQuery({ hourly: 'precipitation,temperature_2m', models: ENSEMBLES.map(e => e.id).join(','), past_days: 1 }, pt)),
-    nws: getJSON(`https://api.weather.gov/gridpoints/${r.nws}`),
     alerts: getJSON(`https://api.weather.gov/alerts/active?point=${pt.lat},${pt.lon}`),
-    // Forecast discussion from the resort's NWS office (SLC, or REV for Palisades Tahoe)
-    afd: getJSON(`https://api.weather.gov/products/types/AFD/locations/${r.nws.split('/')[0]}`).then(l => getJSON(l['@graph'][0]['@id'])),
-    snotel: getJSON(`https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/data?stationTriplets=${r.snotel.triplet}&elements=SNWD,WTEQ,PREC,TOBS&duration=DAILY`
+    // A spot the NWS didn't answer for when it was looked up has no grid: the blend does without
+    ...(r.nws ? {
+      nws: getJSON(`https://api.weather.gov/gridpoints/${r.nws}`),
+      // Forecast discussion from the resort's NWS office (SLC, or REV for Palisades Tahoe)
+      afd: getJSON(`https://api.weather.gov/products/types/AFD/locations/${r.nws.split('/')[0]}`).then(l => getJSON(l['@graph'][0]['@id'])),
+    } : {}),
+    // A spot with no station within 40 km has none
+    snotel: !r.snotel ? Promise.reject(new Error('no SNOTEL station nearby')) : getJSON(`https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/data?stationTriplets=${r.snotel.triplet}&elements=SNWD,WTEQ,PREC,TOBS&duration=DAILY`
       + `&beginDate=${addDays(today, -31)}&endDate=${today}`, 8000),
   };
   // SNOTEL only feeds the measured readings, so it gets as long as the forecast takes plus a moment:
@@ -496,4 +552,5 @@ function build({ data, errors }) {
 Object.assign(globalThis, {
   POINT, ATWATER, loadResorts, resortById, TZ, DAYS, POWDER_IN, ENSEMBLE_FROM_DAY, TEMP_SPREAD_F, MODELS, ENSEMBLES, HOURLY_VARS, leadOf, tempBiasAt, rollingTempBias, mstOf, flowSector,
   localKey, dateOf, hourOf, addDays, dow, dom, skiDay, getJSON, omQuery, getForecast, fetchAll, build,
+  spotId, savedSpots, isSaved, saveSpot, unsaveSpot, homeId, setHome, spotHref, forecastHref,
 });

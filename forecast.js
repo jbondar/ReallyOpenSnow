@@ -1,5 +1,7 @@
-// Resort snow forecast page (forecast.html?r=alta|snowbird|brighton|solitude): renders the summary,
-// day/night, cams, hourly, model and observed views. Data and maths come from forecast-data.js.
+// Snow forecast page, for a resort (forecast.html?r=alta|snowbird|…) or any searched place, a spot
+// (forecast.html?r=@lat,lon, search.js): renders the summary, day/night, cams, hourly, model and
+// observed views. Data and maths come from forecast-data.js. A spot has no cams, trail map or
+// calibration, and its SNOTEL is the nearest station within 40 km, if any.
 
 // ---------- shared bits ----------
 const $ = id => document.getElementById(id);
@@ -208,8 +210,11 @@ function renderCumulative(b) {
 
 function renderObserved(data) {
   const el = $('observed');
+  if (R.spot && !R.snotel) { el.innerHTML = '<p class="muted">No SNOTEL station within 40 km of this place.</p>'; return; }
   const d = data.snotel?.[0]?.data;
   if (!d) { el.innerHTML = '<p class="muted">SNOTEL data unavailable right now.</p>'; return; }
+  // A spot's station is wherever the nearest one is: say which, how high and how far
+  const from = R.spot ? `<p class="muted obs-from">${esc(R.snotel.name)} SNOTEL · ${ft(R.snotel.ft)} ft · ${R.snotel.km} km away</p>` : '';
   const series = code => (d.find(e => e.stationElement.elementCode === code)?.values || []);
   const depth = series('SNWD'), swe = series('WTEQ'), prec = series('PREC'), tobs = series('TOBS');
   const byDate = arr => Object.fromEntries(arr.map(v => [v.date.slice(0, 10), v.value]));
@@ -225,7 +230,7 @@ function renderObserved(data) {
   const sums = [[0, 5], [5, 10], [10, 15]].map(([a, z]) => last.slice(-z, a ? -a : undefined));
   const latest = daily.at(-1);
   const max = Math.max(4, ...last.map(x => x.gain));
-  el.innerHTML = `
+  el.innerHTML = `${from}
     <div class="obs-tiles">
       <div class="tile"><b>${latest?.depth ?? '–'}"</b><span>Snow depth</span></div>
       <div class="tile"><b>${latest?.change == null ? '–' : (latest.change > 0 ? '+' : '') + latest.change + '"'}</b><span>24 h change</span></div>
@@ -383,14 +388,20 @@ function fitSocial() {
 function renderHeader() {
   document.title = `${R.name} Snow Forecast`;
   $('rname').textContent = R.name;
-  $('badge').innerHTML = resortBadge(R);
+  // A spot's badge would only be its initials
+  $('badge').innerHTML = R.spot ? '' : resortBadge(R);
+  $('badge').hidden = !!R.spot;
   $('social').innerHTML = R.instagram ? `<a class="ig" href="${esc(R.instagram)}" target="_blank" rel="noopener" aria-label="UDOT Cottonwoods on Instagram" title="@udotcottonwoods">${ICON.instagram}</a>` : '';
   const today = localKey(new Date(), R.tz).slice(0, 10);
-  $('opening').innerHTML = R.opening && R.opening > today
+  $('opening').innerHTML = R.spot ? `<span class="pill" title="Snow from the models' rain/snow split and the Kuchera snow ratio. The resorts' pages use ratios measured at the resort; this place has none.">Generic snow ratio</span>`
+    : R.opening && R.opening > today
     ? `<span class="pill warn">Opens ${new Date(R.opening + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}</span>`
     : R.opening ? '' : '<span class="pill">Opening TBA</span>';
   renderCams();
+  document.querySelector('.tabs [data-tab="cams"]').hidden = !R.cams;
   document.querySelector('.tabs [data-tab="map"]').hidden = !R.trailMap;
+  if (!R.cams && location.hash === '#cams') showTab('snow');
+  renderMarks();
   if (R.trailMap) { $('tm-pdf').href = R.trailMap.pdf; $('tm-pdf').innerHTML = ICON.external; Object.assign($('tm-img'), { alt: `${R.name} trail map`, width: R.trailMap.w, height: R.trailMap.h }); }
   if (location.hash === '#map') showTab('map');
 }
@@ -401,6 +412,7 @@ function renderHeader() {
 const CAM_REFRESH_MS = 60e3;
 const camSrc = src => `${src}${src.includes('?') ? '&' : '?'}t=${Math.floor(Date.now() / CAM_REFRESH_MS)}`;
 function renderCams() {
+  if (!R.cams) return;
   const c = R.cams, imgs = c.images || [];
   const pics = imgs.map((v, i) => `<button class="cam pic${i === 0 ? ' hero' : ''}" data-cam="${i}" aria-label="${esc(v.name)}, full screen">
       <img src="${esc(camSrc(v.src))}" alt="" loading="${i < 4 ? 'eager' : 'lazy'}" decoding="async" onerror="this.closest('.cam').classList.add('down')">
@@ -430,7 +442,7 @@ function paintCamAges() {
   });
 }
 async function loadCamTimes() {
-  if (!R.cams.images?.length) return;
+  if (!R.cams?.images?.length) return;
   try { const r = await getJSON(`api/camtimes?r=${R.id}`); if (r.error) return; camTimes = r.times; } catch { return; }
   paintCamAges();
 }
@@ -553,7 +565,7 @@ async function load(force) {
 // rather than adding history means Back still goes to the resort list ----------
 const TABS = ['snow', 'hourly', 'cams', 'map', 'report', 'models'];
 function showTab(id) {
-  if (!TABS.includes(id) || (id === 'map' && !R?.trailMap)) id = 'snow';
+  if (!TABS.includes(id) || (id === 'map' && !R?.trailMap) || (id === 'cams' && R && !R.cams)) id = 'snow';
   document.querySelectorAll('.tabs [data-tab]').forEach(t => t.setAttribute('aria-selected', t.dataset.tab === id));
   TABS.forEach(t => { $('t-' + t).hidden = t !== id; });
   if (id === 'snow') fitStrips();
@@ -571,6 +583,43 @@ document.querySelector('.tabs').addEventListener('click', ev => {
 showTab(location.hash.slice(1));
 
 $('refresh').addEventListener('click', () => load(true));
+
+// Star: a resort joins the starred ones at the top of the Resorts list; a spot is saved to it.
+// Home: this forecast comes first on the home page and the Resorts list.
+const FAV_KEY = 'wbca.favResorts';
+const favs = () => { try { return JSON.parse(localStorage.getItem(FAV_KEY)) || []; } catch { return []; } };
+const starred = () => R.spot ? isSaved(R.id) : favs().includes(R.id);
+function renderMarks() {
+  const on = starred(), home = homeId() === R.id;
+  $('save').classList.toggle('on', on); $('save').setAttribute('aria-pressed', on);
+  $('save').setAttribute('aria-label', on ? 'Remove from my list' : 'Save to my list');
+  $('sethome').classList.toggle('on', home); $('sethome').setAttribute('aria-pressed', home);
+  $('sethome').setAttribute('aria-label', home ? 'Home forecast (tap to clear)' : 'Make this my home forecast');
+}
+$('save').addEventListener('click', () => {
+  if (!R) return;
+  if (R.spot) {
+    if (isSaved(R.id)) unsaveSpot(R.id);
+    else { const { id, name, k, ft, area, lat, lon } = R.spot; saveSpot({ id, name, k, ft, area, lat, lon }); }
+  } else {
+    const f = favs();
+    try { localStorage.setItem(FAV_KEY, JSON.stringify(f.includes(R.id) ? f.filter(x => x !== R.id) : [...f, R.id])); } catch { /* private mode */ }
+  }
+  renderMarks();
+});
+$('sethome').addEventListener('click', () => {
+  if (!R) return;
+  const home = homeId() === R.id;
+  setHome(home ? null : R.id);
+  // A home spot is kept with the saved ones, so the home page knows its name
+  if (!home && R.spot && !isSaved(R.id)) { const { id, name, k, ft, area, lat, lon } = R.spot; saveSpot({ id, name, k, ft, area, lat, lon }); }
+  renderMarks();
+});
+$('find').addEventListener('click', () => {
+  const open = $('fc-search').hidden;
+  $('fc-search').hidden = !open; $('find').setAttribute('aria-expanded', open);
+  if (open) $('fc-search').querySelector('input').focus();
+});
 $('jump').addEventListener('click', ev => {
   const d = ev.target.closest('[data-day]')?.dataset.day; if (!d || !window.resortForecast) return;
   hourlyDay = d; renderHourly(window.resortForecast);
