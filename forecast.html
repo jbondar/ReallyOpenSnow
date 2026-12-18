@@ -38,7 +38,7 @@
   <main class="page-main">
     <div class="tab-panel" id="t-snow" role="tabpanel">
       <section class="card nx" id="s-summary">
-        <div class="card-head"><h2>Next 15 days</h2><span id="opening"></span></div>
+        <div class="card-head"><h2>Next 15 days</h2><span class="head-r"><span id="opening"></span><button class="src-link" data-src aria-label="Where these numbers come from">ⓘ</button></span></div>
         <div id="summary"><div class="skeleton sk-block"></div></div>
         <div id="legend"></div>
       </section>
@@ -53,6 +53,10 @@
         <div id="video"></div>
       </section>
 
+      <section class="card" id="s-sources">
+        <div class="card-head"><h2>Where this comes from</h2></div>
+        <div id="sources"><div class="skeleton sk-block"></div></div>
+      </section>
       <section class="card" id="s-social" hidden>
         <div class="card-head"><h2>UDOT Cottonwoods</h2><a class="ig-head" id="ig-src" target="_blank" rel="noopener" aria-label="@udotcottonwoods on Instagram"><i data-icon="instagram"></i>@udotcottonwoods</a></div>
         <div class="ig-strip" id="ig-strip"></div>
@@ -80,7 +84,7 @@
 
     <div class="tab-panel" id="t-report" role="tabpanel" hidden>
       <section class="card" id="s-observed">
-        <div class="card-head"><h2>What fell</h2><span class="pill" id="alta24" hidden></span></div>
+        <div class="card-head"><h2>What fell</h2><span class="head-r"><span class="pill" id="alta24" hidden></span><button class="src-link" data-src aria-label="Where these numbers come from">ⓘ</button></span></div>
         <div id="observed"></div>
       </section>
       <section class="card" id="s-afd">

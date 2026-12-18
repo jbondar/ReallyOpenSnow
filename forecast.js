@@ -246,7 +246,9 @@ function renderObserved(data) {
   `;
 }
 
-const NWS_OFFICE = { SLC: 'Salt Lake City', REV: 'Reno' };
+const NWS_OFFICE = { SLC: 'Salt Lake City', REV: 'Reno', STO: 'Sacramento', HNX: 'Hanford', MTR: 'San Francisco', EKA: 'Eureka', LOX: 'Los Angeles', SGX: 'San Diego', VEF: 'Las Vegas',
+  MFR: 'Medford', PQR: 'Portland', PDT: 'Pendleton', SEW: 'Seattle', OTX: 'Spokane', BOI: 'Boise', PIH: 'Pocatello', MSO: 'Missoula', TFX: 'Great Falls', BYZ: 'Billings',
+  RIW: 'Riverton', CYS: 'Cheyenne', BOU: 'Denver/Boulder', GJT: 'Grand Junction', PUB: 'Pueblo', ABQ: 'Albuquerque', FGZ: 'Flagstaff', LKN: 'Elko', AFC: 'Anchorage' };
 function renderNws(data) {
   const al = (data.alerts?.features || []).filter(f => !SNOW_ALERT.test(f.properties.event));   // winter storm alerts are left out
   const until = t => t ? ` <span class="muted">until ${new Date(t).toLocaleString('en-US', { timeZone: R.tz, weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span>` : '';
@@ -534,7 +536,7 @@ async function load(force) {
     const show = res => {
       const b = build(res);
       renderSummary(b, res); renderPeriods(b); renderHourly(b); renderModels(b);
-      renderObserved(res.data); renderNws(res.data);
+      renderObserved(res.data); renderNws(res.data); renderSources(res);
       const errs = Object.entries(res.errors);
       const when = new Date(res.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
       const down = errs.filter(([k]) => !OPTIONAL.includes(k));
@@ -583,6 +585,54 @@ document.querySelector('.tabs').addEventListener('click', ev => {
 showTab(location.hash.slice(1));
 
 $('refresh').addEventListener('click', () => load(true));
+
+// ---------- where this comes from: every input, where it was taken, and how fresh it is ----------
+let runs = null, lastRes = null;
+getJSON('api/runs').then(r => { runs = r; if (lastRes) renderSources(lastRes); }).catch(() => {});
+const ago = t => {
+  const m = Math.round((Date.now() - t) / 60e3);
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
+};
+const zrun = t => { const d = new Date(t); return `${String(d.getUTCHours()).padStart(2, '0')}Z ${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}`; };
+const runList = names => names.map(n => runs?.[n] ? `${n} ${zrun(runs[n].run)}` : null).filter(Boolean).join(' · ');
+function renderSources(res) {
+  lastRes = res;
+  const d = res.data, c = d.calib, pt = R.point, rows = [];
+  const row = (what, src, detail) => rows.push(`<div class="src-row"><b>${what}</b><span>${src}</span>${detail ? `<small>${detail}</small>` : ''}</div>`);
+  const where = `${pt.lat.toFixed(3)}, ${pt.lon.toFixed(3)}${pt.ft ? ` at ${ft(pt.ft)} ft` : ''}`;
+  const det = runList(['NBM', 'ECMWF', 'GFS', 'GEM']);
+  row(`Snow and weather, days 1–${ENSEMBLE_FROM_DAY - 1}`, `Blend of ${MODELS.map(m => m.name).join(', ')} (via Open-Meteo) at ${where}`, det ? `Latest runs: ${det}` : '');
+  const ens = runList(['ECMWF ensemble', 'GFS ensemble']);
+  row(`Days ${ENSEMBLE_FROM_DAY}–15, odds and ranges`, `Average of the ECMWF and GFS ensembles (82 runs)`, ens ? `Latest runs: ${ens}` : '');
+  if (c?.observed) {
+    const st = R.snotel ? `the ${R.snotel.name} SNOTEL (${ft(R.snotel.ft)} ft)` : 'its SNOTEL';
+    const day1 = Object.values(c.daily_mae_in || {}).map(m => m['1']).filter(v => v != null);
+    row('Corrections', `Calibrated to this resort: each model's misses measured against ${esc(st)}`,
+      `${(c.seasons || []).join(', ')}${c.observed_in ? ` · ${c.observed_in}" of water observed` : ''}${day1.length ? ` · typical next-day miss ${Math.min(...day1).toFixed(2)}–${Math.max(...day1).toFixed(2)}" water` : ''}`);
+  } else if (R.spot) {
+    row('Corrections', '<span class="warn">None.</span> Models as they come, snow from the rain/snow split and the Kuchera ratio (a generic one)', 'The resorts are calibrated against their SNOTEL; a searched place has no such record');
+  }
+  if (R.nws) {
+    const [office, grid] = R.nws.split('/');
+    row('Snow level, NWS line, alerts', `NWS ${NWS_OFFICE[office] || office} forecast grid ${grid}`, d.nws?.updateTime ? `Updated ${ago(Date.parse(d.nws.updateTime))}` : 'Not answering right now');
+    if (d.afd?.issuanceTime) row('Forecast discussion', `NWS ${NWS_OFFICE[office] || office}`, `Issued ${ago(Date.parse(d.afd.issuanceTime))}`);
+  }
+  if (R.snotel) {
+    const s = R.snotel, vals = d.snotel?.[0]?.data?.find(e => e.stationElement.elementCode === 'SNWD')?.values || [];
+    const last = vals.filter(v => v.value != null).at(-1)?.date?.slice(0, 10);
+    const dz = pt.ft && s.ft ? Math.round(s.ft - pt.ft) : null;
+    row('What fell (Report tab)', `USDA SNOTEL ${esc(s.name)} (${esc(s.triplet)}), ${ft(s.ft)} ft${s.km != null ? `, ${s.km} km away` : ''}`,
+      [dz != null ? `${ft(Math.abs(dz))} ft ${dz < 0 ? 'lower' : 'higher'} than the forecast point` : '', last ? `last reading ${last}` : d.snotel ? 'no recent readings' : "USDA's server didn't answer this time"].filter(Boolean).join(' · '));
+  } else if (R.spot) row('What fell', 'No SNOTEL station within 40 km');
+  if (R.id === 'alta') row('Alta extras', "Alta's mid-mountain plot (alta.com) for hours already gone; nightly temperature and wind corrections from Atwater and Hidden Peak");
+  row('Fetched', res.saved ? `<span class="warn">Saved copy from ${ago(res.at)}</span>` : ago(res.at));
+  $('sources').innerHTML = rows.join('') + `<p class="src-foot"><a href="https://github.com/jbondar/ReallyOpenSnow#how-the-snow-forecast-is-made" target="_blank" rel="noopener">How the blend is made</a></p>`;
+}
+document.addEventListener('click', ev => {
+  if (!ev.target.closest('[data-src]')) return;
+  showTab('snow'); history.replaceState(null, '', '#snow');
+  $('s-sources').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
 
 // Star: a resort joins the starred ones at the top of the Resorts list; a spot is saved to it.
 // Home: this forecast comes first on the home page and the Resorts list.

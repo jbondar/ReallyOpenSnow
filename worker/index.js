@@ -44,6 +44,7 @@ export default {
     if (ph) return photoTile(request, +ph[1], +ph[2], +ph[3]);
     const dm = url.pathname.match(/^\/dem\/(\d+)\/(\d+)\/(\d+)\.png$/);
     if (dm) return elevationTile(request, +dm[1], +dm[2], +dm[3]);
+    if (url.pathname === '/api/runs') return edgeCached(request, '/api/runs', 600, modelRuns);
     if (url.pathname === '/api/places') {
       const q = norm(url.searchParams.get('q') || '').slice(0, 60);
       // The deploy's id in the key: a new index or ranking isn't hidden behind a day of old answers
@@ -627,4 +628,16 @@ async function avalanche(env, asOf) {
       windLoading: `${WIND_LOADING_MPH} mph+ (Avalanche Canada glossary, wind transport)`,
     },
   };
+}
+
+// The latest run of each model Open-Meteo has, for the forecast pages' "Where this comes from": the
+// time the run started (UTC) and when Open-Meteo had it. GEM's first two days are its 2.5 km HRDPS.
+const RUN_MODELS = { ncep_nbm_conus: 'NBM', ecmwf_ifs025: 'ECMWF', ncep_gfs013: 'GFS', cmc_gem_hrdps: 'GEM', ecmwf_ifs025_ensemble: 'ECMWF ensemble', ncep_gefs025: 'GFS ensemble' };
+async function modelRuns() {
+  const out = await Promise.all(Object.entries(RUN_MODELS).map(([id, name]) =>
+    fetch(`https://api.open-meteo.com/data/${id}/static/meta.json`, { headers: UA, signal: AbortSignal.timeout(8000) })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => [name, d?.last_run_initialisation_time ? { run: d.last_run_initialisation_time * 1000, ready: d.last_run_availability_time * 1000 } : null])
+      .catch(() => [name, null])));
+  return Object.fromEntries(out);
 }

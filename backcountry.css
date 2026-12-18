@@ -401,3 +401,4 @@ html.avy-open .tabbar { visibility: hidden; }
 
 /* the scale reads as part of the map's controls, not as another label on it */
 .maplibregl-ctrl-scale { border-radius: 6px; font-size: 10px; opacity: 0.85; }
+.id-src { font-size: 11px; color: var(--faint); }

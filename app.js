@@ -638,6 +638,7 @@ async function identify(lngLat, place) {
   pop.setHTML(`<b>${esc(place?.name || 'This spot')}</b>
     ${s ? `<div>${fmt(ft)} ft · <b>${fmt(s.slope)}°</b> slope · faces ${aspectLabel(s.aspect)}</div>` : ''}
     <div class="muted">${zone ? `UAC ${esc(zone.properties.name)} zone${danger}` : 'Outside the Utah Avalanche Center zones'}</div>
+    <div class="id-src">Terrain: USGS 3DEP elevation (AWS Terrain Tiles), slope from its ~7 m grid${danger ? ` · rating: Utah Avalanche Center via avalanche.org, issued ${esc(new Date(risk.avy.zone.start).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}` : ''}</div>
     <div class="id-acts"><a class="id-act" href="${esc(spotHref(sp))}">Snow forecast</a><button class="id-act" data-save>${isSaved(sp.id) ? 'Saved ✓' : 'Save spot'}</button></div>`);
   pop.getElement().querySelector('[data-save]')?.addEventListener('click', ev => { saveSpot(sp); ev.currentTarget.textContent = 'Saved ✓'; });
 }
