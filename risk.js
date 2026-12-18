@@ -1,4 +1,8 @@
-// Avalanche sheet on the backcountry map: today's UAC Salt Lake rating, the last 7 days, four
+// Avalanche sheet on the backcountry map. It follows the forecast zone in the middle of the map
+// (app.js followZone): any US avalanche center's zone gets its rating, danger by elevation band today
+// and tomorrow, each avalanche problem with a danger rose, and the bottom line (worker/avy.js), where
+// the center publishes them through avalanche.org. UAC Salt Lake keeps the sheet below:
+// today's UAC Salt Lake rating, the last 7 days, four
 // numbers that are red flags when they cross avalanche.org's lines, the link to the full UAC
 // forecast, and UAC's own YouTube videos.
 //
@@ -20,7 +24,75 @@ const TRAVEL_ADVICE = [
 const UAC_YOUTUBE = 'https://www.youtube.com/@UtahAvalancheCenter';
 const UAC_UPLOADS = 'UUUWI0rsRTgGKvqFVETvyOsA';
 
-const risk = { avy: null, avyErr: null, fc: null };
+const risk = { avy: null, avyErr: null, fc: null, zone: undefined, forecasts: {} };
+// UAC Salt Lake (or no zone known yet) gets the detailed Salt Lake sheet; any other zone the general one
+const isSaltLake = z => z === undefined || (z?.center_id === 'UAC' && z?.name === 'Salt Lake');
+function setAvyZone(z) {
+  if (risk.zone !== undefined && (risk.zone?.id ?? null) === (z?.id ?? null)) return;
+  risk.zone = z;
+  paintButton(); renderRisk();
+}
+globalThis.setAvyZone = setAvyZone;
+// One zone's full forecast (worker/avy.js), kept for the visit
+function avyForecastFor(z) {
+  const k = `${z.center_id}:${z.id}`;
+  risk.forecasts[k] ||= fetch(`api/avyforecast?center=${z.center_id}&zone=${z.id}`, { signal: AbortSignal.timeout(15000) })
+    .then(r => r.json()).then(d => { if (d.error) throw new Error(d.error); return d; })
+    .catch(e => { delete risk.forecasts[k]; throw e; });
+  return risk.forecasts[k];
+}
+globalThis.avyForecastFor = avyForecastFor;
+
+// Danger rose: N at the top, the upper elevation band in the middle ring, the lower outside; a problem's
+// aspects and bands filled
+const ROSE_ASP = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
+function roseSvg(location, color = '#f7941e') {
+  const ring = [[7, 17, 'upper'], [17, 27, 'middle'], [27, 37, 'lower']];
+  const pt = (r, a) => `${(r * Math.sin(a)).toFixed(2)} ${(-r * Math.cos(a)).toFixed(2)}`;
+  let paths = '';
+  ROSE_ASP.forEach((asp, i) => {
+    const a0 = (i * 45 - 22.5) * Math.PI / 180, a1 = (i * 45 + 22.5) * Math.PI / 180;
+    for (const [r0, r1, band] of ring) {
+      const on = location.includes(`${asp} ${band}`);
+      paths += `<path d="M${pt(r0, a0)} L${pt(r1, a0)} A${r1} ${r1} 0 0 1 ${pt(r1, a1)} L${pt(r0, a1)} A${r0} ${r0} 0 0 0 ${pt(r0, a0)}Z" fill="${on ? color : 'rgba(255,255,255,0.07)'}"/>`;
+    }
+  });
+  return `<svg class="prob-rose" viewBox="-46 -46 92 92" role="img" aria-label="Aspects and elevations: ${escR(location.join(', ') || 'none')}">${paths}<g class="rose-l"><text y="-39">N</text><text x="41" y="3">E</text><text y="45">S</text><text x="-41" y="3">W</text></g></svg>`;
+}
+const LIKELY = ['unlikely', 'possible', 'likely', 'very likely', 'certain'];
+async function renderZone(body, z) {
+  const lvl = z?.level, g = DANGER[lvl];
+  $r('avy-title').nextElementSibling.textContent = z ? `${z.center_id} · ${z.name}` : 'No forecast zone here';
+  $r('uac-yt').closest('.avy-video').hidden = z?.center_id !== 'UAC';
+  if (!z) { body.innerHTML = '<p class="muted">The middle of the map is outside every US avalanche center\'s forecast zones. Move the map over a zone to see its forecast.</p>'; return; }
+  let h = z.off ? `<div class="avy-hero none"><span class="avy-num">–</span><span class="avy-name">Off season</span><span class="avy-adv">${escR(z.center)}</span></div>`
+    : g ? `<div class="avy-hero" style="${chipStyle(lvl)}"><span class="avy-num">${lvl}</span><span class="avy-name">${g.name}</span><span class="avy-adv">${TRAVEL_ADVICE[lvl]}</span></div>`
+    : `<div class="avy-hero none"><span class="avy-num">–</span><span class="avy-name">No rating</span><span class="avy-adv">${escR(z.center)}</span></div>`;
+  if (z.warning) h += `<div class="avy-warn">${ICON.alert}<b>Avalanche warning</b></div>`;
+  const tail = `<a class="cta primary" href="${escR(z.link)}" target="_blank" rel="noopener">Full ${escR(z.center)} forecast ${ICON.external}</a>
+    <button class="cta" data-act="safe">${ICON.mountain}Low-angle terrain</button>`;
+  const paint = mid => {
+    body.innerHTML = h + mid + tail;
+    body.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { closeAvalanche(); setMode('safe'); if (map.getZoom() < 12) map.easeTo({ zoom: 12.5 }); });
+  };
+  paint('<div class="skeleton" style="height:120px"></div>');
+  let f;
+  try { f = await avyForecastFor(z); } catch (e) { if (risk.zone === z) paint(`<p class="muted">Couldn't load the full forecast: ${escR(e.message)}</p>`); return; }
+  if (risk.zone !== z || $r('avy-sheet').hidden) return;
+  if (!f.detail) { paint(`<p class="muted">${escR(z.center)} publishes only the rating through avalanche.org; its problems and discussion are on its own site.</p>`); return; }
+  const chip = v => DANGER[v] ? `<i style="${chipStyle(v)}">${v}</i>` : '<i>–</i>';
+  const days = ['current', 'tomorrow'].map(d => f.danger.find(x => x.day === d)).filter(Boolean);
+  let mid = days.length ? `<table class="avy-bands"><tr><th></th>${days.map(d => `<th>${d.day === 'current' ? 'Today' : 'Tomorrow'}</th>`).join('')}</tr>${['upper', 'middle', 'lower'].map(k =>
+    `<tr><td>${escR(f.bands[k]?.name || k)}</td>${days.map(d => `<td>${chip(d[k])}</td>`).join('')}</tr>`).join('')}</table>` : '';
+  if (f.bottom) mid += `<div class="avy-bottom"><b>Bottom line</b>${f.bottom.split('\n').map(p => `<p>${escR(p)}</p>`).join('')}</div>`;
+  mid += f.problems.map(pr => `<details class="avy-prob"><summary>${roseSvg(pr.location)}<span><b>${escR(pr.name)}</b><small>${escR(pr.likelihood || '')}${pr.size.length ? ` · size ${pr.size.join('–')}` : ''}</small></span></summary>${pr.text ? pr.text.split('\n').map(p => `<p>${escR(p)}</p>`).join('') : ''}</details>`).join('');
+  if (!f.problems.length) mid += '<p class="muted">No avalanche problems listed today.</p>';
+  else mid += `<p class="avy-by muted">Roses: N at the top; inner ring ${escR(f.bands.upper?.name || 'upper')}, outer ring ${escR(f.bands.lower?.name || 'lower')}. Tap a problem for the forecaster's notes.</p>`;
+  if (f.discussion) mid += `<details class="avy-disc"><summary>Forecast discussion</summary>${f.discussion.split('\n').map(p => `<p>${escR(p)}</p>`).join('')}</details>`;
+  mid += `<p class="avy-by muted">${escR(f.author ? `${f.author}, ` : '')}${escR(z.center)} · issued ${escR(new Date(f.published).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))} · via avalanche.org</p>`;
+  paint(mid);
+}
+
 
 // Alta forecast, shared with the route checks (Plan tab)
 // (also the Alta marker on the map). With no signal it's the last saved forecast (up to SAVED_MAX_H old).
@@ -71,6 +143,15 @@ async function loadRisk() {
 
 function paintButton() {
   const el = $r('avy-level');
+  if (!isSaltLake(risk.zone)) {
+    const z = risk.zone, lvl = z?.level;
+    el.classList.remove('stale');
+    if (z && !z.off && DANGER[lvl]) { el.textContent = `${lvl} ${DANGER[lvl].name}`; el.style.cssText = chipStyle(lvl); }
+    else { el.textContent = !z ? 'No zone' : z.off ? 'Off season' : 'No rating'; el.style.cssText = ''; }
+    $r('avy-btn').title = z ? `${z.center}: ${z.name}` : 'No forecast zone here';
+    return;
+  }
+  $r('avy-btn').title = 'Utah Avalanche Center: Salt Lake';
   const lvl = risk.avy?.zone?.level;
   el.classList.toggle('stale', avyExpired(risk.avy));
   if (DANGER[lvl]) { el.textContent = `${lvl} ${DANGER[lvl].name}`; el.style.cssText = chipStyle(lvl); }
@@ -80,6 +161,9 @@ function paintButton() {
 function renderRisk() {
   const body = $r('avy-body');
   if (!body || $r('avy-sheet').hidden) return;
+  if (!isSaltLake(risk.zone)) { renderZone(body, risk.zone); return; }
+  $r('avy-title').nextElementSibling.textContent = 'UAC · Salt Lake';
+  $r('uac-yt').closest('.avy-video').hidden = false;
   const z = risk.avy?.zone, lvl = z?.level, g = DANGER[lvl], old = avyExpired(risk.avy);
   let h = g
     ? `<div class="avy-hero${old ? ' stale' : ''}" style="${chipStyle(lvl)}"><span class="avy-num">${lvl}</span><span class="avy-name">${g.name}</span><span class="avy-adv">${TRAVEL_ADVICE[lvl]}</span></div>`

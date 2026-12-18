@@ -287,7 +287,7 @@ map.once('style.load', async () => {
 
   const [paths, zones] = await Promise.all([
     fetch('data/avalanche_paths.geojson').then(r => r.json()),
-    fetch('data/uac_zones.geojson').then(r => r.json()),
+    loadAvyZones(),
   ]);
   state.avyPaths = paths;
   state.zones = zones;
@@ -295,9 +295,11 @@ map.once('style.load', async () => {
   zones.features.forEach(f => { f.bbox = bboxOf(f.geometry); });
 
   map.addSource('zones', { type: 'geojson', data: zones });
-  map.addLayer({ id: 'zones-line', type: 'line', source: 'zones', paint: { 'line-color': '#5fb3ff', 'line-width': 2, 'line-dasharray': [3, 2], 'line-opacity': 0.8 } });
+  // Each zone tinted with today's rating: plain from far out, a faint wash once you're in the terrain
+  map.addLayer({ id: 'zones-fill', type: 'fill', source: 'zones', paint: { 'fill-color': DANGER_FILL, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.38, 9, 0.22, 12, 0.05] } });
+  map.addLayer({ id: 'zones-line', type: 'line', source: 'zones', paint: { 'line-color': ['match', ['get', 'level'], 1, '#50b848', 2, '#fff200', 3, '#f7941e', 4, '#ed1c24', 5, '#ed1c24', '#5fb3ff'], 'line-width': 2, 'line-dasharray': [3, 2], 'line-opacity': 0.85 } });
   map.addSource('zone-labels', { type: 'geojson', data: { type: 'FeatureCollection', features: zones.features.map(f => ({ type: 'Feature', properties: f.properties, geometry: { type: 'Point', coordinates: labelPoint(f) } })) } });
-  map.addLayer({ id: 'zones-label', type: 'symbol', source: 'zone-labels', layout: { 'text-field': ['get', 'name'], 'text-font': ['Open Sans Semibold'], 'text-size': 13 }, paint: { 'text-color': '#cfe6ff', 'text-halo-color': '#0b1a2a', 'text-halo-width': 1.5 } });
+  map.addLayer({ id: 'zones-label', type: 'symbol', source: 'zone-labels', layout: { 'text-field': ['concat', ['get', 'name'], '\n', ['get', 'rating']], 'text-font': ['Open Sans Semibold'], 'text-size': 13 }, paint: { 'text-color': '#cfe6ff', 'text-halo-color': '#0b1a2a', 'text-halo-width': 1.5 } });
 
   map.addSource('avy', { type: 'geojson', data: paths, generateId: true });
   map.addLayer({ id: 'avy-fill', type: 'fill', source: 'avy', paint: { 'fill-color': '#ff3b6b', 'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.35, 0.14] } });
@@ -333,6 +335,7 @@ map.once('style.load', async () => {
 
   bindUI();
   applyLayerToggles();
+  followZone();
   refreshAnalysis();
   renderLegend();
   updateRoute();
@@ -379,6 +382,35 @@ map.on('click', e => {
   if (!sheetOpenAtTap && !e.originalEvent?.target?.closest?.('.maplibregl-marker')) identify(e.lngLat);
 });
 // one label per zone: the centre of the bbox if it falls inside, else the widest horizontal chord through it
+// Every US avalanche center's zones with today's rating (worker/avy.js); the last copy when there's no
+// signal; UAC's outlines from the app itself if neither
+const DANGER_FILL = ['match', ['get', 'level'], 1, '#50b848', 2, '#fff200', 3, '#f7941e', 4, '#ed1c24', 5, '#231f20', 'rgba(0,0,0,0)'];
+async function loadAvyZones() {
+  let z = null;
+  try {
+    const r = await fetch('api/avyzones', { signal: AbortSignal.timeout(15000) });
+    z = await r.json();
+    if (!z.features?.length) throw new Error(z.error || 'no zones');
+    store.set('avyzones', { at: Date.now(), z });
+  } catch {
+    z = store.get('avyzones', null)?.z;
+    if (!z) {
+      z = await fetch('data/uac_zones.geojson').then(r => r.json());
+      z.features.forEach(f => Object.assign(f.properties, { center_id: 'UAC', center: 'Utah Avalanche Center', level: null }));
+    }
+  }
+  z.features.forEach(f => {
+    const p = f.properties;
+    p.rating = p.off ? 'Off season' : DANGER[p.level] ? `${p.level} ${DANGER[p.level].name}` : 'No rating';
+  });
+  return z;
+}
+const zoneAt = (lng, lat) => state.zones?.features.find(f => inBbox([lng, lat], f.bbox) && inPolygon([lng, lat], f.geometry));
+// The Avalanche button follows the zone in the middle of the map (risk.js)
+function followZone() {
+  const c = map.getCenter();
+  globalThis.setAvyZone?.(zoneAt(c.lng, c.lat)?.properties || null);
+}
 function labelPoint(f) {
   const b = f.bbox, c = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
   if (inPolygon(c, f.geometry)) return c;
@@ -405,13 +437,14 @@ map.on('mousemove', e => {
     const seq = ++readoutSeq;
     const s = await sampleAt(e.lngLat.lng, e.lngLat.lat);
     if (seq !== readoutSeq || !s) return;
-    const zone = state.zones && state.zones.features.find(f => inBbox([e.lngLat.lng, e.lngLat.lat], f.bbox) && inPolygon([e.lngLat.lng, e.lngLat.lat], f.geometry));
-    readout.textContent = `${fmt(s.elev * FT)} ft · ${fmt(s.slope)}° · ${aspectLabel(s.aspect)}${zone ? ' · UAC ' + zone.properties.name : ''}`;
+    const zone = zoneAt(e.lngLat.lng, e.lngLat.lat);
+    readout.textContent = `${fmt(s.elev * FT)} ft · ${fmt(s.slope)}° · ${aspectLabel(s.aspect)}${zone ? ` · ${zone.properties.center_id} ${zone.properties.name}: ${zone.properties.rating}` : ''}`;
   }, 60);
 });
 map.on('mouseout', () => { readout.textContent = ''; });
 
 map.on('moveend', () => {
+  followZone();
   const c = map.getCenter();
   store.set('center', [+c.lng.toFixed(5), +c.lat.toFixed(5)]);
   store.set('zoom', +map.getZoom().toFixed(2));
@@ -456,7 +489,7 @@ function bindUI() {
    Layers. Back steps up a page; on phones it rises from the bottom and drags down to close. */
 const PAGE_TITLE = { root: 'Menu', tours: 'Tours', plan: 'Tour', base: 'Base map', shade: 'Shading', rose: 'Avalanche rose', layers: 'Layers' };
 const MODE_NAME = { none: 'Off', slope: 'Slope', aspect: 'Aspect', match: 'Rose', safe: 'Low-angle' };
-const LAYER_NAME = { avypaths: 'Slide paths', ates: 'ATES', runout: 'Runout', zones: 'UAC zones' };
+const LAYER_NAME = { avypaths: 'Slide paths', ates: 'ATES', runout: 'Runout', zones: 'Avalanche danger' };
 let menuStack = ['root'];
 function showPage() {
   const cur = menuStack.at(-1);
@@ -565,7 +598,7 @@ function applyLayerToggles() {
   const on = id => document.querySelector(`[data-layer="${id}"]`)?.getAttribute('aria-pressed') === 'true';
   const vis = (ids, v) => ids.forEach(id => map.getLayer(id) && map.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none'));
   vis(['avy-fill', 'avy-line', 'avy-label'], on('avypaths'));
-  vis(['zones-line', 'zones-label'], on('zones'));
+  vis(['zones-fill', 'zones-line', 'zones-label'], on('zones'));
   vis(['ates'], on('ates'));
   vis(['runout'], on('runout'));
   document.getElementById('ates-key').hidden = !on('ates');
@@ -606,7 +639,7 @@ function renderKeyList() {
     on('tours-pin') && ['<i class="sw-pin"></i>', 'Tour objective'],
     state.route?.length > 1 && ['<i class="sw-line" style="background:#ffcf4a"></i>', 'Your picked tour'],
     on('avy-line') && ['<i class="sw-box" style="border-color:#ff3b6b;background:rgba(255,59,107,.18)"></i>', 'Avalanche paths (1989 survey; tap one)'],
-    on('zones-line') && ['<i class="sw-dash"></i>', 'Avalanche forecast zone border (UAC)'],
+    on('zones-line') && ['<i class="sw-dash"></i>', "Avalanche forecast zone, tinted with today's rating (every US center)"],
     document.querySelector('.alta-marker') && ['<b class="am-mono">AL</b>', 'Alta: snow forecast, next 5 days (tap)'],
     on('track-line') && map.querySourceFeatures('track').length > 0 && ['<i class="sw-line" style="background:#ff5a5a"></i>', 'Your recorded track'],
     ['<i class="sw-tap">☝</i>', 'Tap anywhere: height, slope, aspect, zone'],
@@ -627,20 +660,37 @@ let pickMarker = null, sheetOpenAtTap = false, keyFold = () => {};
 async function identify(lngLat, place) {
   const { lng, lat } = lngLat;
   keyFold();
-  const pop = new maplibregl.Popup({ maxWidth: '280px', className: 'id-pop' }).setLngLat([lng, lat])
-    .setHTML(`<b>${esc(place?.name || 'This spot')}</b><div class="muted">Reading the terrain…</div>`).addTo(map);
+  const title = `<b>${esc(place?.name || 'This spot')}</b>`;
+  const pop = new maplibregl.Popup({ maxWidth: '300px', className: 'id-pop' }).setLngLat([lng, lat])
+    .setHTML(`${title}<div class="muted">Reading the terrain…</div>`).addTo(map);
   const s = await sampleAt(lng, lat).catch(() => null);
-  const zone = state.zones?.features.find(f => inBbox([lng, lat], f.bbox) && inPolygon([lng, lat], f.geometry));
+  const z = zoneAt(lng, lat)?.properties;
   const ft = s ? Math.round(s.elev * FT) : place?.ft;
   const sp = { id: spotId(lat, lng), name: place?.name, k: place?.k, ft: place?.ft || ft, area: [place?.area, place?.st].filter(Boolean).join(', ') || undefined, lat: +lat.toFixed(3), lon: +lng.toFixed(3) };
-  const lvl = zone && typeof risk !== 'undefined' && !avyExpired(risk.avy) ? +risk.avy?.zone?.level : 0;
-  const danger = lvl && DANGER[lvl] ? ` · today <i class="id-chip" style="${chipStyle(lvl)}">${lvl} ${DANGER[lvl].name}</i>` : '';
-  pop.setHTML(`<b>${esc(place?.name || 'This spot')}</b>
+  const chip = lvl => DANGER[lvl] ? `<i class="id-chip" style="${chipStyle(lvl)}">${lvl} ${DANGER[lvl].name}</i>` : '';
+  const zoneLine = z ? `${esc(z.center)} · ${esc(z.name)}: ${z.off ? 'off season' : chip(z.level) || 'no rating'}` : 'Outside every US avalanche forecast zone';
+  const draw = avyHtml => pop.setHTML(`${title}
     ${s ? `<div>${fmt(ft)} ft · <b>${fmt(s.slope)}°</b> slope · faces ${aspectLabel(s.aspect)}</div>` : ''}
-    <div class="muted">${zone ? `UAC ${esc(zone.properties.name)} zone${danger}` : 'Outside the Utah Avalanche Center zones'}</div>
-    <div class="id-src">Terrain: USGS 3DEP elevation (AWS Terrain Tiles), slope from its ~7 m grid${danger ? ` · rating: Utah Avalanche Center via avalanche.org, issued ${esc(new Date(risk.avy.zone.start).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}` : ''}</div>
-    <div class="id-acts"><a class="id-act" href="${esc(spotHref(sp))}">Snow forecast</a><button class="id-act" data-save>${isSaved(sp.id) ? 'Saved ✓' : 'Save spot'}</button></div>`);
-  pop.getElement().querySelector('[data-save]')?.addEventListener('click', ev => { saveSpot(sp); ev.currentTarget.textContent = 'Saved ✓'; });
+    <div class="id-zone">${zoneLine}</div>${avyHtml || ''}
+    <div class="id-src">Terrain: USGS 3DEP elevation (AWS Terrain Tiles), slope from its ~7 m grid${z?.level ? ` · rating: ${esc(z.center)} via avalanche.org, issued ${esc(new Date(z.start).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}` : ''}</div>
+    <div class="id-acts"><a class="id-act" href="${esc(spotHref(sp))}">Snow forecast</a><button class="id-act" data-save>${isSaved(sp.id) ? 'Saved ✓' : 'Save spot'}</button></div>`)
+    .getElement().querySelector('[data-save]')?.addEventListener('click', ev => { saveSpot(sp); ev.currentTarget.textContent = 'Saved ✓'; });
+  draw();
+  if (!z || z.off || !s || typeof avyForecastFor !== 'function') return;
+  // The zone's problems that include this slope's aspect (and its elevation band, where the center
+  // gives the band's range in feet)
+  const f = await avyForecastFor(z).catch(() => null);
+  if (!f?.detail || !pop.isOpen()) return;
+  const asp = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][sectorOf(s.aspect)];
+  const band = ['upper', 'middle', 'lower'].find(k => f.bands[k]?.lo != null && ft >= f.bands[k].lo && ft <= f.bands[k].hi);
+  const today = f.danger.find(d => d.day === 'current') || f.danger[0];
+  const hits = f.problems.map(pr => ({ pr, at: ['upper', 'middle', 'lower'].filter(k => pr.location.includes(`${asp} ${k}`)) }))
+    .filter(x => x.at.length && (!band || x.at.includes(band)));
+  const bandTxt = k => f.bands[k]?.name?.split(' · ')[0] || k;
+  draw(`${band && today ? `<div>Its band (${esc(bandTxt(band))}): ${chip(today[band])}</div>` : ''}
+    <div class="id-probs">${s.slope < 20 ? `<span class="muted">Under 20°: avalanches rarely start here, but check what's above.</span><br>` : ''}${hits.length
+      ? `On ${ASPECTS[sectorOf(s.aspect)]}-facing slopes today: ${hits.map(({ pr, at }) => `<b>${esc(pr.name)}</b> (${esc(pr.likelihood || '')}${pr.size.length ? `, size ${pr.size.join('–')}` : ''}${band ? '' : `; ${at.map(bandTxt).map(esc).join(', ')}`})`).join(' · ')}`
+      : f.problems.length ? `None of today's ${f.problems.length} listed problem${f.problems.length > 1 ? 's are' : ' is'} on ${ASPECTS[sectorOf(s.aspect)]}-facing slopes${band ? ' at this height' : ''}.` : 'No avalanche problems listed today.'}</div>`);
 }
 function bindSearch() {
   const btn = document.getElementById('find-btn'), bar = document.getElementById('bc-search');
