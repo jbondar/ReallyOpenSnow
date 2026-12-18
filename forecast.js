@@ -578,7 +578,7 @@ async function load(force) {
       const errs = Object.entries(res.errors);
       const when = new Date(res.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
       const down = errs.filter(([k]) => !OPTIONAL.includes(k));
-      $('status').innerHTML = [`${ft(R.point.ft)} ft`, res.saved ? `saved ${when} · updating…` : `updated ${when}`, ...(down.length ? [`<span class="warn">${down.length} source${down.length > 1 ? 's' : ''} down</span>`] : [])]
+      $('status').innerHTML = [`${ft(R.point.ft)} ft`, res.saved ? `saved ${when} · updating…` : `<span class="wide">updated </span>${when}`, ...(down.length ? [`<span class="warn">${down.length} source${down.length > 1 ? 's' : ''} down</span>`] : [])]
         .map(t => `<span class="part">${t}</span>`).join('');
       if (!res.saved) $('alerts').insertAdjacentHTML('beforeend', down.length ? `<div class="alert"><b>Some sources didn't answer:</b> ${esc(down.map(([k]) => k).join(', '))}. The rest of the blend is shown.</div>` : '');
       window.resortForecast = b; // handy for poking at numbers in the console
@@ -678,6 +678,7 @@ const FAV_KEY = 'wbca.favResorts';
 const favs = () => { try { return JSON.parse(localStorage.getItem(FAV_KEY)) || []; } catch { return []; } };
 const starred = () => R.spot ? isSaved(R.id) : favs().includes(R.id);
 function renderMarks() {
+  renderAlerts();
   const on = starred(), home = homeId() === R.id;
   $('save').classList.toggle('on', on); $('save').setAttribute('aria-pressed', on);
   $('save').setAttribute('aria-label', on ? 'Remove from my list' : 'Save to my list');
@@ -703,6 +704,75 @@ $('sethome').addEventListener('click', () => {
   if (!home && R.spot && !isSaved(R.id)) { const { id, name, k, ft, area, lat, lon } = R.spot; saveSpot({ id, name, k, ft, area, lat, lon }); }
   renderMarks();
 });
+// Powder alerts (worker/alerts.js): this phone is told when a followed place shows at least `min`
+// inches in the next 48 hours. The followed places and amount are kept here and sent whole on each change.
+const ALERTS_KEY = 'wbca.alerts';
+const alertCfg = () => lstore.get(ALERTS_KEY, { min: 6, places: [] });
+const following = () => alertCfg().places.some(p => p.id === R?.id);
+const pushOK = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const b64uToBytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0));
+async function pushSubscription(create) {
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub && create) {
+    const { key } = await getJSON('api/push/key');
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(key) });
+  }
+  return sub;
+}
+async function sendAlertCfg(cfg) {
+  const sub = await pushSubscription(cfg.places.length > 0);
+  if (!sub) return;
+  const r = await fetch('api/push/subscribe', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sub: sub.toJSON(), ...cfg }) }).then(r => r.json());
+  if (r.error) throw new Error(r.error);
+  if (!cfg.places.length) await sub.unsubscribe().catch(() => {});
+}
+function renderAlerts(msg) {
+  const on = following();
+  $('alertbtn').classList.toggle('on', on);
+  $('alertbtn').setAttribute('aria-label', on ? 'Powder alerts: on' : 'Powder alerts');
+  const pop = $('alert-pop');
+  if (pop.hidden) return;
+  const cfg = alertCfg(), name = esc(R.name);
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent), standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  let h = `<b>Powder alerts</b>`;
+  if (!pushOK()) h += `<p>${ios && !standalone ? 'On iPhone, alerts need this app on your Home Screen: tap Share, then <b>Add to Home Screen</b>, and open it from there.' : "This browser can't receive notifications."}</p>`;
+  else if (Notification.permission === 'denied') h += `<p>Notifications are blocked for this site. Allow them in your browser or phone settings, then come back.</p>`;
+  else {
+    h += `<p>Tell me when the next 48 hours show at least
+      <select id="alert-min" aria-label="Inches of new snow">${[3, 6, 9, 12, 18, 24].map(v => `<option value="${v}"${v === cfg.min ? ' selected' : ''}>${v}"</option>`).join('')}</select>
+      of new snow at <b>${name}</b>.</p>
+      <button class="cta ${on ? '' : 'primary'}" id="alert-go">${on ? 'Stop alerts here' : 'Alert me'}</button>
+      <p class="muted">Checked each morning and evening, from this page's forecast. ${cfg.places.length ? `Following ${cfg.places.length} place${cfg.places.length > 1 ? 's' : ''}${cfg.places.length > 1 || !on ? `: ${cfg.places.map(p => esc(p.name || p.id)).join(', ')}` : ''}.` : ''}</p>`;
+  }
+  if (msg) h += `<p class="alert-msg">${esc(msg)}</p>`;
+  pop.innerHTML = h;
+  $('alert-go')?.addEventListener('click', toggleAlert);
+  $('alert-min')?.addEventListener('change', async ev => {
+    const cfg = { ...alertCfg(), min: +ev.target.value };
+    lstore.set(ALERTS_KEY, cfg);
+    if (cfg.places.length) await sendAlertCfg(cfg).catch(e => renderAlerts(`Couldn't save: ${e.message}`));
+  });
+}
+async function toggleAlert() {
+  const cfg = alertCfg(), on = following();
+  const me = { id: R.id, name: R.name, ...(R.spot ? { ft: R.point.ft || null, tz: R.tz, nws: R.nws } : {}) };
+  const next = { min: +($('alert-min')?.value || cfg.min), places: on ? cfg.places.filter(p => p.id !== R.id) : [...cfg.places.filter(p => p.id !== R.id), me] };
+  $('alert-go').disabled = true;
+  try {
+    if (!on && (await Notification.requestPermission()) !== 'granted') throw new Error('notifications were not allowed');
+    await sendAlertCfg(next);
+    lstore.set(ALERTS_KEY, next);
+    renderAlerts(on ? `Alerts for ${R.name} are off.` : `Done. You'll get an alert when ${R.name} shows ${next.min}" or more.`);
+  } catch (e) { renderAlerts(`Couldn't turn alerts ${on ? 'off' : 'on'}: ${e.message}`); }
+}
+$('alertbtn').addEventListener('click', () => {
+  if (!R) return;
+  const pop = $('alert-pop'), open = pop.hidden;
+  pop.hidden = !open; $('alertbtn').setAttribute('aria-expanded', open);
+  renderAlerts();
+});
+
 $('find').addEventListener('click', () => {
   const open = $('fc-search').hidden;
   $('fc-search').hidden = !open; $('find').setAttribute('aria-expanded', open);

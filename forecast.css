@@ -303,3 +303,14 @@ html.lb-open, html.lb-open body { overflow: hidden; }
 .loc-posts li { display: flex; justify-content: space-between; gap: 10px; }
 .loc-posts li a { color: var(--text); font-weight: 600; }
 .loc-posts small { color: var(--muted); white-space: nowrap; }
+
+/* Powder alerts (bell in the header) */
+.mark.bellbtn.on { color: #7cc4ff; }
+.mark.bellbtn.on svg { fill: rgba(124, 196, 255, 0.25); }
+.alert-pop { max-width: 760px; margin: 8px auto 0; padding: 12px 14px; box-sizing: border-box; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); font-size: var(--fs-sm); }
+.alert-pop p { margin: 6px 0; line-height: 1.45; }
+.alert-pop select { font: inherit; font-weight: 700; padding: 2px 4px; border-radius: 8px; background: var(--surface-3); color: var(--text); border: 1px solid var(--line); }
+.alert-pop .cta { margin: 4px 0; }
+.alert-msg { color: var(--accent); font-weight: 600; }
+/* Three marks beside the status on a phone: the time alone, without "updated" */
+@media (max-width: 480px) { .sub .wide { display: none; } .mark { width: 28px; } }

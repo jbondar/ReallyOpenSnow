@@ -35,6 +35,7 @@
     moon: P('<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>'),
     star: P('<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/>'),
     mountain: P('<path d="M3 20l6.5-11 4 6.5 2.5-4L21 20z"/><path d="M8 11.5l1.5 1.5 1.5-1.5"/>'),
+    bell: P('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>'),
     home: P('<path d="M4 10.5L12 4l8 6.5"/><path d="M6 9v10h4.5v-5.5h3V19H18V9"/>'),
     lift: P('<path d="M3 5l18-3M12 3.5V9"/><rect x="7" y="9" width="10" height="8" rx="2"/><path d="M7 13h10"/>'),
     chart: P('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),
