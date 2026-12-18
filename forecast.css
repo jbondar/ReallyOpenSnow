@@ -253,3 +253,20 @@ html.lb-open, html.lb-open body { overflow: hidden; }
 .ig-head { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--fs-sm); font-weight: 650; text-decoration: none; }
 .ig-head svg { width: 18px; height: 18px; }
 .ig-head:hover { color: var(--text); }
+
+/* Search under the top bar, opened by its magnifier; star and home marks */
+.fc-search { position: sticky; top: calc(env(safe-area-inset-top) + 62px); z-index: 19; max-width: 760px; margin: 0 auto; padding: var(--sp-2) var(--sp-4) 0; }
+/* under the name, after the height and update time, so the name keeps the top line's width */
+.sub-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.sub-row .sub { min-width: 0; }
+.marks { display: inline-flex; flex: 0 0 auto; }
+.mark { display: grid; place-items: center; width: 30px; height: 30px; margin: -8px 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--faint); cursor: pointer; }
+.mark:hover { background: var(--surface-3); color: var(--text); }
+.mark svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.mark.star.on { color: #f2c94c; }
+.mark.star.on svg { fill: currentColor; }
+.mark.homebtn.on { color: var(--accent); }
+.mark.homebtn.on svg { fill: var(--accent-soft); }
+.obs-from { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); }
+/* Three buttons on the right on a phone: a little narrower, so a resort's full name fits */
+@media (max-width: 430px) { .fc .topbar-actions { gap: 0; } .fc .topbar-actions .icon-btn { width: 38px; flex-basis: 38px; } .fc .topbar h1 { font-size: clamp(16px, 4.5vw, 20px); } }

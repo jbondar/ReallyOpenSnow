@@ -412,3 +412,33 @@ body[data-sec] .offline-bar { bottom: calc(var(--nav-space) + 8px); }
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
 }
+
+/* ============ Search any place (search.js) ============ */
+.search { position: relative; z-index: 30; }
+.search-field {
+  display: flex; align-items: center; gap: var(--sp-2); min-height: var(--tap); padding: 0 var(--sp-3);
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-pill); box-shadow: var(--card-shine);
+}
+.search-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.search-field svg { flex: 0 0 18px; width: 18px; height: 18px; fill: none; stroke: var(--muted); stroke-width: 2.2; stroke-linecap: round; }
+.search-field input {
+  flex: 1; min-width: 0; height: calc(var(--tap) - 2px); border: 0; outline: 0; background: none; color: var(--text);
+  font: inherit; font-size: 16px;   /* 16 px keeps iPhone Safari from zooming in on focus */
+}
+.search-field input::placeholder { color: var(--faint); }
+.search-results {
+  position: absolute; left: 0; right: 0; top: calc(100% + 6px); margin: 0; padding: var(--sp-1); list-style: none;
+  max-height: min(60vh, 460px); overflow-y: auto; overscroll-behavior: contain;
+  background: var(--surface-3); border: 1px solid var(--line-strong); border-radius: var(--r-md); box-shadow: var(--shadow);
+}
+.search-results li { display: grid; grid-template-columns: auto 1fr; grid-template-areas: "kind name" "kind meta"; column-gap: var(--sp-3); align-items: center; padding: 8px 10px; border-radius: var(--r-sm); cursor: pointer; }
+.search-results li[aria-selected="true"], .search-results li:hover { background: var(--surface-4); }
+.search-results .sr-none { display: block; color: var(--muted); cursor: default; }
+.search-results .sr-none:hover { background: none; }
+.sr-name { grid-area: name; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sr-meta { grid-area: meta; color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sr-kind { grid-area: kind; width: 62px; text-align: center; padding: 3px 0; border-radius: var(--r-pill); font-size: var(--fs-xs); font-weight: 700; background: var(--surface-2); color: var(--muted); }
+.sr-kind.k-r { background: rgba(108, 182, 255, 0.16); color: var(--accent); }
+.sr-kind.k-s, .sr-kind.k-b, .sr-kind.k-d { background: rgba(76, 195, 138, 0.14); color: var(--ok); }
+.sr-kind.k-g { background: rgba(255, 176, 103, 0.14); color: var(--warn); }
+:root[data-theme="glare"] .search-field, :root[data-theme="glare"] .search-results { border-color: var(--line-strong); }

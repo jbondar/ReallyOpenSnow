@@ -88,3 +88,18 @@
 @keyframes radar-sweep { to { transform: rotate(360deg); } }
 @keyframes radar-blip { 0%, 9.5% { opacity: 0.15; } 10.5% { opacity: 1; } 50%, 100% { opacity: 0.15; } }   /* lights as the beam passes it (36° round) */
 @media (prefers-reduced-motion: reduce) { .radar-link, .radar-link::before, .radar-link .blip { animation: none; } }
+
+/* Search and the home forecast, above the tiles. The tiles still fill what is left of the screen. */
+.home { display: flex; flex-direction: column; min-height: 100dvh; }
+.home .launch { min-height: 0; flex: 1; padding-top: 0; width: 100%; }
+.home-top { width: 100%; max-width: 760px; margin: 0 auto; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); padding: calc(env(safe-area-inset-top) + 14px) 14px 14px; }
+.home-fc { min-width: 0; overflow: hidden; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--sp-3) var(--sp-4); box-shadow: var(--card-shine); }
+.home-fc:empty { display: none; }
+.home-link { display: flex; align-items: center; gap: var(--sp-3); color: var(--text); text-decoration: none; margin-bottom: var(--sp-2); }
+.home-name { flex: 1; min-width: 0; display: grid; }
+.home-name b { font-family: var(--font-display); font-size: var(--fs-xl); font-weight: 800; letter-spacing: -0.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-name small { color: var(--muted); font-size: var(--fs-xs); }
+.home-link .go { flex: 0 0 36px; width: 36px; height: 36px; background: var(--surface-3); }
+.home-link .go svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.home-hint { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.home-hint svg { width: 16px; height: 16px; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 2; }

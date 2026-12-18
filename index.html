@@ -18,6 +18,10 @@
 </head>
 <body class="page home">
   <h1 class="sr-only">Wasatch BC Atlas</h1>
+  <section class="home-top" aria-label="Search and home forecast">
+    <div data-search></div>
+    <div class="home-fc nx" id="home-fc"></div>
+  </section>
   <nav class="launch" aria-label="Sections">
     <a href="resorts" class="tile resorts photo">
       <img class="tile-photo" src="logos/tile-resorts-photo.webp" alt="" decoding="async" onerror="this.parentNode.classList.remove('photo'); this.remove()">
@@ -39,5 +43,10 @@
       <svg viewBox="-28 -28 56 56" aria-hidden="true"><circle r="7"/><circle r="14"/><circle r="21"/><path d="M-25 0H25M0 -25V25"/><circle class="blip" cx="8" cy="-11" r="2.2"/></svg>
     </a>
   </nav>
+  <script src="snow.js"></script>
+  <script src="forecast-data.js"></script>
+  <script src="snowbars.js"></script>
+  <script src="search.js"></script>
+  <script src="home.js"></script>
 </body>
 </html>

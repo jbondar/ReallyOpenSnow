@@ -16,6 +16,7 @@ import '../snow.js';
 import '../forecast-data.js';
 import calib from '../data/alta_calibration.json';
 import resortsCfg from '../data/resorts.json';
+import { searchPlaces, spotInfo, spotCoords, norm } from './places.js';
 
 const { MODELS, ENSEMBLES, POINT, ATWATER, TZ, HOURLY_VARS, omQuery, getJSON, getForecast, build, rollingTempBias, localKey, dateOf, addDays, skiDay } = globalThis;
 const LEADS = [1, 2, 3, 4, 5, 6, 7];
@@ -43,6 +44,16 @@ export default {
     if (ph) return photoTile(request, +ph[1], +ph[2], +ph[3]);
     const dm = url.pathname.match(/^\/dem\/(\d+)\/(\d+)\/(\d+)\.png$/);
     if (dm) return elevationTile(request, +dm[1], +dm[2], +dm[3]);
+    if (url.pathname === '/api/places') {
+      const q = norm(url.searchParams.get('q') || '').slice(0, 60);
+      // The deploy's id in the key: a new index or ranking isn't hidden behind a day of old answers
+      return edgeCached(request, `/api/places?v=${(env.VERSION?.id || 'dev').slice(0, 8)}&q=${encodeURIComponent(q)}`, 86400, () => searchPlaces(env, url.origin, q));
+    }
+    if (url.pathname === '/api/spot') {
+      const c = spotCoords(url.searchParams.get('lat'), url.searchParams.get('lon'));
+      if (!c) return json({ error: 'lat and lon must be a place in the US' });
+      return edgeCached(request, `/api/spot?lat=${c.lat}&lon=${c.lon}`, 7 * 86400, () => spotInfo(env, url.origin, c.lat, c.lon, UA));
+    }
     const resort = RESORTS[url.searchParams.get('r') || 'alta'];
     if (url.pathname === '/api/report') return edgeCached(request, '/api/report', 900, altaReport);
     if (url.pathname === '/api/widget') return edgeCached(request, '/api/widget', 1800, () => widgetData(env));
@@ -387,7 +398,11 @@ const OM_UP = {
 const OM_MAX_AGE = 900;
 async function openMeteo(request, url, kind) {
   const lat = +url.searchParams.get('latitude'), lon = +url.searchParams.get('longitude');
-  if (!resortsCfg.resorts.some(r => Math.abs(r.point.lat - lat) < 0.001 && Math.abs(r.point.lon - lon) < 0.001)) return new Response('Not found', { status: 404 });
+  // The resorts' points, and searched places (forecast?r=@lat,lon), which the pages write to three
+  // decimals: that keeps the cache to one copy per place
+  const resortPt = resortsCfg.resorts.some(r => Math.abs(r.point.lat - lat) < 0.001 && Math.abs(r.point.lon - lon) < 0.001);
+  const spot = spotCoords(lat, lon);
+  if (!resortPt && !(spot && spot.lat === lat && spot.lon === lon)) return new Response('Not found', { status: 404 });
   const cache = caches.default, key = new Request(url.toString());
   const hit = await cache.match(key);
   if (hit) return hit;

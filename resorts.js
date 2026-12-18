@@ -2,7 +2,8 @@
 // forecast page (snowbars.js), what fell before today off to the left, and its mountains in shaded
 // relief behind (img/relief, tools/resort_relief.py). A card with a 6"+ day in the next 5 glows orange
 // and its 6"+ days snow. Starred resorts sort to the top; each card opens that resort's full forecast
-// (forecast?r=<id>). Data and maths come from forecast-data.js.
+// (forecast?r=<id>). Saved spots, places starred from a search (search.js, forecast?r=@lat,lon), get
+// cards here too, and the home forecast sorts first. Data and maths come from forecast-data.js.
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ft = v => Math.round(v).toLocaleString('en-US');
@@ -15,8 +16,8 @@ let resorts = [];
 const got = {};   // id -> { raw, b } or { error }
 
 const order = () => {
-  const f = favs();
-  return [...resorts].sort((a, b) => (f.includes(b.id) - f.includes(a.id)) || resorts.indexOf(a) - resorts.indexOf(b));
+  const f = favs(), h = homeId(), mark = r => (r.id === h ? 2 : 0) + (r.spot || f.includes(r.id) ? 1 : 0);
+  return [...resorts].sort((a, b) => (mark(b) - mark(a)) || resorts.indexOf(a) - resorts.indexOf(b));
 };
 const shortDate = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
@@ -33,15 +34,17 @@ function render() {
   // A card redrawn when its forecast arrives keeps where its strip was swiped to
   const at = {};
   $('list').querySelectorAll('.st-scroll.has-past[data-opened]').forEach(s => { at[s.closest('.rcard').dataset.id] = s.scrollLeft; });
+  const h = homeId();
   $('list').innerHTML = order().map(r => {
-    const star = f.includes(r.id);
-    const opening = !r.opening ? 'Opening TBA' : r.opening > today ? `Opens ${shortDate(r.opening)}` : '';
-    return `<article class="rcard nx${powSoon(r) ? ' pow' : ''}" data-id="${r.id}" style="--relief:url('img/relief/${r.id}.jpg')">
-      <a class="rc-link" href="forecast?r=${r.id}" aria-label="${esc(r.name)} full forecast"></a>
+    const star = r.spot ? true : f.includes(r.id);
+    const opening = r.spot ? '' : !r.opening ? 'Opening TBA' : r.opening > today ? `Opens ${shortDate(r.opening)}` : '';
+    const pill = r.id === h ? '<span class="pill home">Home</span>' : opening ? `<span class="pill warn">${opening}</span>` : '';
+    return `<article class="rcard nx${powSoon(r) ? ' pow' : ''}${r.spot ? ' spot' : ''}" data-id="${esc(r.id)}" data-href="${esc(forecastHref(r))}"${r.spot ? '' : ` style="--relief:url('img/relief/${r.id}.jpg')"`}>
+      <a class="rc-link" href="${esc(forecastHref(r))}" aria-label="${esc(r.name)} full forecast"></a>
       <header>
         ${resortBadge(r)}
-        <div class="rc-name"><div class="rc-title"><h2>${esc(r.name)}</h2>${opening ? `<span class="pill warn">${opening}</span>` : ''}</div><p>${ft(r.point.ft)} ft · ${esc(r.canyon)}</p></div>
-        <button class="icon-btn star${star ? ' on' : ''}" data-star="${r.id}" aria-pressed="${star}" aria-label="${star ? 'Unstar' : 'Star'} ${esc(r.name)}">${ICON.star}</button>
+        <div class="rc-name"><div class="rc-title"><h2>${esc(r.name)}</h2>${pill}</div><p>${r.point.ft ? `${ft(r.point.ft)} ft · ` : ''}${esc(r.canyon)}</p></div>
+        <button class="icon-btn star${star ? ' on' : ''}" data-star="${esc(r.id)}" aria-pressed="${star}" aria-label="${r.spot ? 'Remove' : star ? 'Unstar' : 'Star'} ${esc(r.name)}">${ICON.star}</button>
       </header>
       ${cardBody(r)}
     </article>`;
@@ -54,6 +57,9 @@ async function load(force) {
   $('status').textContent = 'Loading…';
   $('refresh').classList.add('spin');
   try { resorts = await loadResorts(); } catch (e) { $('status').textContent = `Couldn't load the resort list: ${e.message}`; $('refresh').classList.remove('spin'); return; }
+  // Saved spots after the resorts; one that can't be looked up (no signal, first time) is left out
+  const spots = await Promise.all(savedSpots().map(s => resortById(s.id).catch(() => null)));
+  resorts = [...resorts, ...spots.filter(Boolean)];
   if (force) resorts.forEach(r => delete got[r.id]);
   render();
   // A saved forecast too old to reuse is drawn at once and replaced when the fresh one arrives; if
@@ -72,11 +78,15 @@ async function load(force) {
 $('list').addEventListener('click', ev => {
   // The strip sits above the card's link so it can be swiped; a tap on it opens the forecast too
   const strip = ev.target.closest('.st-scroll');
-  if (strip) { location.href = `forecast?r=${strip.closest('.rcard').dataset.id}`; return; }
+  if (strip) { location.href = strip.closest('.rcard').dataset.href; return; }
   const btn = ev.target.closest('[data-star]');
   if (!btn) return;
   const id = btn.dataset.star, f = favs();
-  setFavs(f.includes(id) ? f.filter(x => x !== id) : [...f, id]);
+  // A spot's star removes it from the list (and as home); a resort's moves it up or back
+  if (id.startsWith('@')) {
+    unsaveSpot(id); if (homeId() === id) setHome(null);
+    resorts = resorts.filter(r => r.id !== id);
+  } else setFavs(f.includes(id) ? f.filter(x => x !== id) : [...f, id]);
   render();
 });
 $('refresh').onclick = () => load(true);

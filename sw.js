@@ -2,7 +2,7 @@
 // straight from it, so the app opens at once, even with one bar, instead of asking the network first.
 // worker/index.js adds the deploy's version to CACHE when it serves this file, so a deploy installs
 // the new files as one set, and the next page (or a page opened seconds before) switches to it.
-// /api (live forecasts and avalanche data) is never cached here; the pages keep their own last copy.
+// /api (live forecasts, avalanche data and place search) is never cached here; the pages keep their own last copy.
 // Map tiles and map fonts go in a second cache, cache-first, so a tour viewed (or saved with "Save
 // this tour's map") at home still draws with no signal on the skin track. The app's own terrain-class
 // tiles (/tiles/) go in a third, kept across deploys too (in the shell cache a deploy wiped them):
@@ -14,7 +14,7 @@ const TILE_MAX = 12000;          // entries kept; the oldest go first past this
 const SHELL = [
   './', 'index.html', 'home.css', 'backcountry.html', 'backcountry.css', 'app.css', 'app.js', 'dem.js', 'tile-worker.js',
   'risk.js', 'avalanche.js', 'forecast.html', 'forecast.css', 'forecast.js', 'forecast-data.js', 'snow.js',
-  'snowbars.js', 'theme.js', 'resorts.html', 'resorts.css', 'resorts.js', 'data/resorts.json',
+  'snowbars.js', 'theme.js', 'resorts.html', 'resorts.css', 'resorts.js', 'data/resorts.json', 'search.js', 'home.js',
   'resorts', 'forecast', 'backcountry', 'scorecard',   // the short addresses the links use
   'scorecard.html', 'scorecard.js', 'badge.svg', 'alta-mountain.svg', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png',
   'data/alta_calibration.json', 'data/snowbird_calibration.json', 'data/brighton_calibration.json', 'data/solitude_calibration.json', 'data/palisades_calibration.json',
