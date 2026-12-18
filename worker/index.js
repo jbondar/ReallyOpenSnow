@@ -42,7 +42,11 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === '/sw.js') return stampedServiceWorker(request, env);
-    if (url.pathname === '/api/scorecard') return json(await scorecard(env), 600);
+    if (url.pathname === '/api/scorecard') {
+      const rid = url.searchParams.get('r') || 'alta';
+      if (rid !== 'alta' && !SCORED.includes(rid)) return json({ error: 'unknown resort' });
+      return json(await scorecard(env, rid), 600);
+    }
     if (url.pathname === '/api/avalanche') return avalancheCached(request, env, url.searchParams.get('asOf'));
     if (url.pathname === '/api/uphill') return uphillCached(request);
     if (url.pathname === '/api/corrections') return json((await env.SCORE.get('corrections', 'json')) || {}, 1800);
@@ -139,6 +143,11 @@ async function nightly(env) {
   await Promise.all([settle('temperature', learnTemp(env, today)), settle('observed', observed(env, today)), settle('wind', windObs(env))]);
   await settle('snapshot', snapshot(env, today));
   await settle('corrections', learnWind(env));
+  // The other resorts' forecasts and SNOTEL readings, for their Forecast Accuracy (water and snow only)
+  for (const id of SCORED) {
+    await settle(`snapshot:${id}`, snapshotResort(env, id, today));
+    await settle(`observed:${id}`, observedResort(env, id, today));
+  }
   await settle('alerts', powderAlerts(env, RESORTS, CALIBS));
   await settle('snotel', refreshSnotel(env, UA));
   return report;
@@ -337,8 +346,10 @@ async function getAll(env, prefix) {
 }
 
 // ---------- scorecard ----------
-async function scorecard(env) {
-  const [snaps, obs, corr] = await Promise.all([getAll(env, 'snap:'), getAll(env, 'obs:'), env.SCORE.get('corrections', 'json')]);
+async function scorecard(env, rid = 'alta') {
+  const alta = rid === 'alta';
+  const [snaps, obs, corr] = await Promise.all(alta ? [getAll(env, 'snap:'), getAll(env, 'obs:'), env.SCORE.get('corrections', 'json')]
+    : [getAll(env, `rsnap:${rid}:`), getAll(env, `robs:${rid}:`), null]);
   // forecasts[date][lead] = that day's forecast made `lead` days earlier
   const forecasts = {};
   for (const s of Object.values(snaps)) for (const d of s.days) (forecasts[d.date] ||= {})[d.lead] = { ...d, reconstructed: !!s.reconstructed };
@@ -389,7 +400,8 @@ async function scorecard(env) {
     liveSince: Object.keys(snaps).filter(k => !snaps[k].reconstructed).sort()[0] || null,
     reconstructed: Object.values(snaps).filter(x => x.reconstructed).length,
     models: MODELS.map(m => ({ id: m.id, name: m.name })), leads, recent, wind: corr?.wind || null,
-    point: POINT,
+    point: alta ? POINT : RESORTS[rid].point, resort: { id: rid, name: RESORTS[rid].name, snotel: RESORTS[rid].snotel },
+    resorts: [{ id: 'alta', name: RESORTS.alta.name }, ...SCORED.map(id => ({ id, name: RESORTS[id].name }))],
   };
 }
 const pick = d => d ? { water: d.water, snow: d.snow, hi: d.hi, lo: d.lo, reconstructed: d.reconstructed } : null;
@@ -740,4 +752,58 @@ async function snotelLatest(env, ctx) {
     }
   }
   return json(d || { at: null, stations: [], pending: true }, d ? 900 : 0);
+}
+
+// ---------- the other resorts' Forecast Accuracy (water and snow; temperature and wind are Alta's) ----------
+// rsnap:<resort>:<date>  the forecast made that morning (as the page draws it: the resort's calibration,
+//                        NWS grid and ensembles), per day: water, snow, each model's raw water
+// robs:<resort>:<date>   the resort's SNOTEL: water (precipitation gauge) and depth gain
+const SCORED = ['snowbird', 'brighton', 'solitude', 'palisades'];
+async function snapshotResort(env, id, today) {
+  const r = RESORTS[id], tz = r.tz || TZ;
+  const point = { ...r.point, elevM: Math.round(r.point.ft * 0.3048), tz };
+  const models = MODELS.map(m => m.id).join(',');
+  const [det, ens, nws] = await Promise.all([
+    getForecast(omQuery({ hourly: HOURLY_VARS.join(','), models, forecast_days: 9 }, point)),
+    getJSON('https://ensemble-api.open-meteo.com/v1/ensemble?' + omQuery({ hourly: 'precipitation,temperature_2m', models: ENSEMBLES.map(e => e.id).join(','), forecast_days: 9 }, point)).catch(() => null),
+    r.nws ? getJSON(`https://api.weather.gov/gridpoints/${r.nws}`).then(d => d.properties).catch(() => null) : null,
+  ]);
+  const b = build({ data: { calib: CALIBS[id], det, ens, nws } });
+  const byDate = f => {
+    const out = {};
+    for (const h of b.allHours) { const v = f(h); if (v != null) (out[dateOf(h.t)] ||= []).push(v); }
+    return out;
+  };
+  const water = byDate(h => h.water), snow = byDate(h => h.snow);
+  const raw = Object.fromEntries(MODELS.map(m => [m.id, byDate(h => h.per[m.id].water)]));
+  const sum = a => a.reduce((s, v) => s + v, 0);
+  const days = [];
+  for (const lead of LEADS) {
+    const d = addDays(today, lead);
+    if ((water[d] || []).length < 24) continue;
+    days.push({
+      date: d, lead, water: round(sum(water[d])), snow: round(sum(snow[d] || []), 1),
+      raw: Object.fromEntries(MODELS.map(m => [m.id, (raw[m.id][d] || []).length >= 24 ? round(sum(raw[m.id][d])) : null])),
+    });
+  }
+  await env.SCORE.put(`rsnap:${id}:${today}`, JSON.stringify({ made: today, at: new Date().toISOString(), days, ensemble: !!ens }));
+  return { days: days.length };
+}
+async function observedResort(env, id, today) {
+  const t = RESORTS[id].snotel?.triplet;
+  if (!t) return 'no SNOTEL';
+  const d = await getJSON(`https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/data?stationTriplets=${t}`
+    + `&elements=PREC,SNWD&duration=DAILY&beginDate=${addDays(today, -11)}&endDate=${addDays(today, -1)}`);
+  const series = code => Object.fromEntries((d[0]?.data?.find(e => e.stationElement.elementCode === code)?.values || []).map(v => [v.date.slice(0, 10), v.value]));
+  const P = series('PREC'), D = series('SNWD');
+  const dates = Object.keys(P).sort();
+  let n = 0;
+  for (let i = 1; i < dates.length; i++) {
+    const day = dates[i], prev = dates[i - 1];
+    const w = P[day] != null && P[prev] != null ? P[day] - P[prev] : null;
+    const g = D[day] != null && D[prev] != null ? D[day] - D[prev] : null;
+    await env.SCORE.put(`robs:${id}:${day}`, JSON.stringify({ date: day, water: w != null && w >= 0 && w < 6 ? round(w) : null, depthGain: g == null ? null : Math.max(0, g) }));
+    n++;
+  }
+  return { days: n };
 }
