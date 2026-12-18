@@ -3,7 +3,10 @@
  */
 'use strict';
 
-const DEM_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+// Served through the worker (/dem/, worker/index.js) rather than straight from S3: S3 sends no
+// Cache-Control, so the map's two terrain sources and each tile worker fetched every tile again
+// (450 requests for 158 tiles on a desktop screen). The worker's copy is cached forever.
+const DEM_URL = self.location.origin + '/dem/{z}/{x}/{y}.png';
 const DEM_MAX_Z = 15;
 const SAMPLE_Z = 14;            // point sampling zoom (~7 m/px in the Wasatch)
 const EARTH_CIRC = 40075016.686;

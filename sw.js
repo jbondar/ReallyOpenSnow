@@ -23,7 +23,8 @@ const SHELL = [
 ];
 const isTile = u => u.hostname === 'basemap.nationalmap.gov' || u.hostname === 'demotiles.maplibre.org'
   || (u.hostname === 's3.amazonaws.com' && u.pathname.startsWith('/elevation-tiles-prod/'))
-  || (u.origin === location.origin && u.pathname.startsWith('/photo/'));   // the aerial photo (worker/index.js)
+  || (u.origin === location.origin && u.pathname.startsWith('/photo/'))    // the aerial photo (worker/index.js)
+  || (u.origin === location.origin && u.pathname.startsWith('/dem/'));     // elevation (worker/index.js)
 const isTerrain = u => u.origin === location.origin && u.pathname.startsWith('/tiles/');
 
 // The site answers a page's .html address with a redirect to its short one (/resorts.html -> /resorts),
@@ -41,6 +42,8 @@ self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== TILES && k !== TERRAIN).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 
 let puts = 0;
+// The map's terrain sources and the tile workers ask for the same tile at once; one fetch serves them all
+const inflight = new Map();
 async function trim(c) {
   const keys = await c.keys();
   if (keys.length > TILE_MAX) await Promise.all(keys.slice(0, keys.length - TILE_MAX + 1000).map(k => c.delete(k)));
@@ -53,9 +56,12 @@ self.addEventListener('fetch', e => {
     e.respondWith(caches.open(tiles).then(async c => {
       const hit = await c.match(e.request);
       if (hit) return hit;
-      const r = await fetch(e.request);
-      if (r.ok) { await c.put(e.request, r.clone()); if (tiles === TILES && ++puts % 300 === 0) trim(c); }
-      return r;
+      const k = e.request.url;
+      if (!inflight.has(k)) inflight.set(k, fetch(e.request).then(async r => {
+        if (r.ok) { await c.put(k, r.clone()); if (tiles === TILES && ++puts % 300 === 0) trim(c); }
+        return r;
+      }).finally(() => inflight.delete(k)));
+      return (await inflight.get(k)).clone();
     }));
     return;
   }

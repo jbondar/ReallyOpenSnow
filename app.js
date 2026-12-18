@@ -29,7 +29,10 @@ if (typeof maplibregl === 'undefined') {
 }
 
 /* ---------- analysis tiles: wbca://mode/z/x/y?k=mask&s=minSlope, rendered in workers ---------- */
-const workers = Array.from({ length: Math.min(4, Math.max(2, (navigator.hardwareConcurrency || 4) - 1)) }, () => new Worker('tile-worker.js'));
+// Slope shading is worked out here, a tile per job, so it is bound by how many cores it gets. Phones
+// keep 4 (battery, and their cores are few); a desktop gets one per core but one, up to 12.
+const WORKER_CAP = matchMedia('(pointer: coarse)').matches ? 4 : 12;
+const workers = Array.from({ length: Math.min(WORKER_CAP, Math.max(2, (navigator.hardwareConcurrency || 4) - 1)) }, () => new Worker('tile-worker.js'));
 const pending = new Map();
 let jobId = 0;
 workers.forEach(w => w.onmessage = ({ data }) => {
