@@ -18,6 +18,7 @@ import calib from '../data/alta_calibration.json';
 import resortsCfg from '../data/resorts.json';
 import { searchPlaces, spotInfo, spotCoords, norm } from './places.js';
 import { avyZones, avyForecast, avyAt } from './avy.js';
+import { refreshSnotel } from './snotel.js';
 import { cleanSubscription, saveSubscription, dropSubscription, confirmPush, publicKey, powderAlerts } from './alerts.js';
 import calibBrighton from '../data/brighton_calibration.json';
 import calibPalisades from '../data/palisades_calibration.json';
@@ -38,7 +39,7 @@ const round = (v, d = 2) => v == null ? null : Math.round(v * 10 ** d) / 10 ** d
 const mean = a => a.length ? a.reduce((s, v) => s + v, 0) / a.length : null;
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === '/sw.js') return stampedServiceWorker(request, env);
     if (url.pathname === '/api/scorecard') return json(await scorecard(env), 600);
@@ -68,6 +69,7 @@ export default {
       if (![1, 2, 3].includes(day) || ![4, 8, 12].includes(inch)) return json({ error: 'day 1-3 and in 4, 8 or 12' });
       return edgeCached(request, `/api/wpcsnow?day=${day}&in=${inch}`, 1800, () => wpcSnow(day, inch));
     }
+    if (url.pathname === '/api/snotel') return snotelLatest(env, ctx);
     if (url.pathname === '/api/runs') return edgeCached(request, '/api/runs', 600, modelRuns);
     if (url.pathname === '/api/places') {
       const q = norm(url.searchParams.get('q') || '').slice(0, 60);
@@ -101,7 +103,10 @@ export default {
     }
     if (url.pathname === '/api/alerts' && request.method === 'POST') {
       if (!env.RUN_KEY || request.headers.get('x-run-key') !== env.RUN_KEY) return new Response('Forbidden', { status: 403 });
-      return json(await powderAlerts(env, RESORTS, CALIBS));
+      const out = await powderAlerts(env, RESORTS, CALIBS);
+      // SNOTEL's daily readings can land after the morning job; the evening run picks up the rest
+      out.snotel = await refreshSnotel(env, UA).catch(e => `failed: ${e.message}`);
+      return json(out);
     }
     if (url.pathname === '/api/run' && request.method === 'POST') {
       if (!env.RUN_KEY || request.headers.get('x-run-key') !== env.RUN_KEY) return new Response('Forbidden', { status: 403 });
@@ -135,6 +140,7 @@ async function nightly(env) {
   await settle('snapshot', snapshot(env, today));
   await settle('corrections', learnWind(env));
   await settle('alerts', powderAlerts(env, RESORTS, CALIBS));
+  await settle('snotel', refreshSnotel(env, UA));
   return report;
 }
 
@@ -719,4 +725,19 @@ async function wpcSnow(day, inch) {
     issued: utc(f0?.issue_time), start: utc(f0?.start_time), end: utc(f0?.end_time),
     features: (d.features || []).map(f => ({ type: 'Feature', geometry: f.geometry, properties: { level: f.properties.dn } })),
   };
+}
+
+// The Snow stations layer: the saved SNOTEL readings (worker/snotel.js). A copy older than 12 hours,
+// or none yet, is refreshed in the background (at most one refresh every 10 minutes); the page gets
+// what's saved meanwhile.
+async function snotelLatest(env, ctx) {
+  const d = await env.SCORE.get('snotel:latest', 'json');
+  if (!d || Date.now() - Date.parse(d.at) > 12 * 3600e3) {
+    const busy = await env.SCORE.get('snotel:busy');
+    if (!busy || Date.now() - +busy > 600e3) {
+      await env.SCORE.put('snotel:busy', String(Date.now()));
+      ctx?.waitUntil(refreshSnotel(env, UA).catch(() => {}));
+    }
+  }
+  return json(d || { at: null, stations: [], pending: true }, d ? 900 : 0);
 }

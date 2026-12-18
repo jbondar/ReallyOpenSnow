@@ -373,14 +373,17 @@ map.on('click', e => {
   const tourHit = map.getLayer('tours-hit') && map.queryRenderedFeatures([[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]], { layers: ['tours-pin', 'tours-hit'] })[0];
   if (tourHit) { selectTour(tourHit.properties.id); return; }
   const feats = map.queryRenderedFeatures(e.point, { layers: ['avy-fill', 'zones-line'].filter(l => map.getLayer(l) && map.getLayoutProperty(l, 'visibility') !== 'none') });
+  const st = map.getLayer('snotel-pt') && map.getLayoutProperty('snotel-pt', 'visibility') !== 'none'
+    && map.queryRenderedFeatures([[e.point.x - 10, e.point.y - 10], [e.point.x + 10, e.point.y + 10]], { layers: ['snotel-pt'] })[0];
+  if (st) { snotelPopup(st); return; }
   const avy = feats.find(f => f.layer.id === 'avy-fill');
   if (avy) {
     const p = avy.properties;
     const rows = [['Size', p.size], ['Return interval', p.return_interval], ['Start zone elev', p.start_elev], ['Vertical fall', p.vertical_fall], ['Start zone aspect', p.start_aspect]]
       .filter(([, v]) => v).map(([k, v]) => `<div>${k}: <b>${esc(v)}</b></div>`).join('');
-    new maplibregl.Popup({ maxWidth: '260px' }).setLngLat(e.lngLat)
+    keepInView(new maplibregl.Popup({ maxWidth: '260px' }).setLngLat(e.lngLat)
       .setHTML(`<b>${esc(p.name || 'Unnamed avalanche path')}</b>${rows || '<div class="muted">No more attributes in the source data.</div>'}<div class="muted small" style="margin-top:4px">Source: SGID Avalanche Paths (1989)</div>`)
-      .addTo(map);
+      .addTo(map));
     return;
   }
   if (!sheetOpenAtTap && !e.originalEvent?.target?.closest?.('.maplibregl-marker')) identify(e.lngLat);
@@ -493,7 +496,7 @@ function bindUI() {
    Layers. Back steps up a page; on phones it rises from the bottom and drags down to close. */
 const PAGE_TITLE = { root: 'Menu', tours: 'Tours', plan: 'Tour', base: 'Base map', shade: 'Shading', rose: 'Avalanche rose', layers: 'Layers' };
 const MODE_NAME = { none: 'Off', slope: 'Slope', aspect: 'Aspect', match: 'Rose', safe: 'Low-angle' };
-const LAYER_NAME = { avypaths: 'Slide paths', ates: 'ATES', runout: 'Runout', zones: 'Avalanche danger', radar: 'Radar', snowfc: 'Heavy snow chance', snowdepth: 'Snow depth' };
+const LAYER_NAME = { avypaths: 'Slide paths', ates: 'ATES', runout: 'Runout', zones: 'Avalanche danger', radar: 'Radar', snowfc: 'Heavy snow chance', snowdepth: 'Snow depth', snotel: 'Snow stations' };
 let menuStack = ['root'];
 function showPage() {
   const cur = menuStack.at(-1);
@@ -614,8 +617,56 @@ function addWeatherLayers() {
   map.addSource('snowfc', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, attribution: '<a href="https://www.wpc.ncep.noaa.gov/wwd/winter_wx.shtml" target="_blank">NOAA WPC</a>' });
   map.addLayer({ id: 'snowfc-fill', type: 'fill', source: 'snowfc', layout: { visibility: 'none' }, paint: { 'fill-color': ['match', ['get', 'level'], 1, '#9ecbff', 2, '#3d7bff', '#b04bff'], 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0.45, 11, 0.2] } });
   map.addLayer({ id: 'snowfc-line', type: 'line', source: 'snowfc', layout: { visibility: 'none' }, paint: { 'line-color': ['match', ['get', 'level'], 1, '#9ecbff', 2, '#3d7bff', '#b04bff'], 'line-width': 1.2 } });
+  map.addSource('snotel', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, attribution: '<a href="https://www.nrcs.usda.gov/resources/data-and-reports/snow-and-water-interactive-map" target="_blank">USDA NRCS SNOTEL</a>' });
+  map.addLayer({ id: 'snotel-pt', type: 'circle', source: 'snotel', layout: { visibility: 'none' }, paint: {
+    'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 3.5, 8, 6, 12, 8],
+    'circle-color': ['step', ['get', 'd3'], '#8796a8', 1, '#9ecbff', 6, '#3d7bff', 12, '#b04bff'],
+    'circle-stroke-color': '#0b0f14', 'circle-stroke-width': 1.5, 'circle-opacity': ['case', ['<', ['get', 'd'], 0], 0.4, 1] } });
+  map.addLayer({ id: 'snotel-label', type: 'symbol', source: 'snotel', minzoom: 6.5, layout: { visibility: 'none', 'text-field': ['get', 'label'], 'text-font': ['Open Sans Semibold'], 'text-size': 12, 'text-offset': [0, 1.1], 'text-anchor': 'top' },
+    paint: { 'text-color': '#ffffff', 'text-halo-color': '#0b0f14', 'text-halo-width': 1.6 } });
   document.querySelectorAll('[data-wpcday]').forEach(b => b.onclick = () => { wx.fcDay = +b.dataset.wpcday; store.set('wpcDay', wx.fcDay); loadSnowFc(); });
   document.querySelectorAll('[data-wpcin]').forEach(b => b.onclick = () => { wx.fcIn = +b.dataset.wpcin; store.set('wpcIn', wx.fcIn); loadSnowFc(); });
+}
+// A popup wider than half the map (a phone) can be placed partly off screen: MapLibre picks its side
+// from half its width. Pan just enough to show all of it.
+function keepInView(pop) {
+  requestAnimationFrame(() => {
+    const el = pop.getElement?.(); if (!el || !pop.isOpen()) return;
+    const r = el.getBoundingClientRect(), m = map.getContainer().getBoundingClientRect(), pad = 8;
+    const dx = r.left < m.left + pad ? r.left - m.left - pad : r.right > m.right - pad ? r.right - m.right + pad : 0;
+    const dy = r.top < m.top + 70 ? r.top - m.top - 70 : r.bottom > m.bottom - pad ? r.bottom - m.bottom + pad : 0;
+    if (dx || dy) map.panBy([dx, dy], { duration: 250 });
+  });
+  return pop;
+}
+// SNOTEL: each station's latest daily reading (worker/snotel.js), coloured by new snow in 3 days
+async function loadSnotel() {
+  if (wx.snotelAt && Date.now() - wx.snotelAt < 30 * 60e3) return;
+  wx.snotelAt = Date.now();
+  try {
+    const d = await fetch('api/snotel').then(r => r.json());
+    if (!d.stations?.length) { wx.snotelAt = Date.now() - 29 * 60e3; return; }   // being collected: ask again in a minute
+    wx.snotelDate = d.stations.map(s => s.date).sort().at(-1);
+    map.getSource('snotel').setData({ type: 'FeatureCollection', features: d.stations.map(s => ({
+      type: 'Feature', geometry: { type: 'Point', coordinates: [s.lon, s.lat] },
+      properties: { ...s, d1: s.d1 ?? -99, d3: s.d3 ?? -99, d: s.d ?? -1, label: s.d == null ? '' : `${s.d}"${s.d3 > 0 ? ` +${s.d3}` : ''}` },
+    })) });
+    renderKeyList();
+  } catch { wx.snotelAt = 0; }
+}
+function snotelPopup(f) {
+  const p = f.properties, [lon, lat] = f.geometry.coordinates;
+  const sgn = v => v === -99 ? '–' : `${v > 0 ? '+' : ''}${v}"`;
+  const pct = p.swe != null && p.med > 0 ? Math.round(100 * p.swe / p.med) : null;
+  const id = String(p.t).split(':')[0];
+  const sp = { id: spotId(lat, lon), name: `${p.n} SNOTEL`, k: 'n', ft: p.ft, area: p.st, lat: +lat.toFixed(3), lon: +lon.toFixed(3) };
+  const pop = new maplibregl.Popup({ maxWidth: '280px', className: 'id-pop' }).setLngLat([lon, lat]).setHTML(`<b>${esc(p.n)} SNOTEL</b>
+    <div class="muted">${fmt(p.ft)} ft · ${esc(p.st)} · #${esc(id)}</div>
+    <div>Snow depth <b>${p.d >= 0 ? `${p.d}"` : '–'}</b> · 24 h ${sgn(p.d1)} · 3 days ${sgn(p.d3)}</div>
+    ${p.swe != null ? `<div>Snow water <b>${p.swe}"</b>${pct != null ? ` · <b>${pct}%</b> of the median for the date (${p.med}")` : ''}</div>` : ''}
+    <div class="id-src">USDA NRCS SNOTEL daily reading of ${esc(new Date(p.date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }))}</div>
+    <div class="id-acts"><a class="id-act" href="https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=${encodeURIComponent(id)}" target="_blank" rel="noopener">Station page</a><a class="id-act" href="${esc(spotHref(sp))}">Snow forecast</a></div>`).addTo(map);
+  keepInView(pop);
 }
 async function loadSnowFc() {
   document.querySelectorAll('[data-wpcday]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.wpcday === wx.fcDay)));
@@ -650,6 +701,8 @@ function applyLayerToggles() {
   vis(['ates'], on('ates'));
   vis(['radar'], on('radar'));
   vis(['snowdepth'], on('snowdepth'));
+  vis(['snotel-pt', 'snotel-label'], on('snotel'));
+  if (on('snotel')) loadSnotel();
   vis(['snowfc-fill', 'snowfc-line'], on('snowfc'));
   document.getElementById('snowfc-opts').hidden = !on('snowfc');
   if (on('snowfc')) loadSnowFc();
@@ -696,6 +749,7 @@ function renderKeyList() {
     on('zones-line') && ['<i class="sw-dash"></i>', "Avalanche forecast zone, tinted with today's rating (every US center)"],
     on('radar') && ['<i class="sw-ramp" style="background:linear-gradient(90deg,#04e9e7,#01c501,#fdf802,#fd9500,#fd0000)"></i>', `Radar, light to heavy (NEXRAD via Iowa Environmental Mesonet${wx.radarAt ? `, ${fmtTime(wx.radarAt)}` : ''})`],
     on('snowfc-fill') && ['<i class="sw-ramp" style="background:linear-gradient(90deg,#9ecbff,#3d7bff,#b04bff)"></i>', `Chance of ${wx.fcIn}"+ snow, ${wx.fc?.start ? `${fmtTime(wx.fc.start)} to ${fmtTime(wx.fc.end)}` : `day ${wx.fcDay}`}: 10%, 40%, 70% (NOAA WPC)`],
+    on('snotel-pt') && ['<i class="sw-ramp" style="background:linear-gradient(90deg,#8796a8,#9ecbff,#3d7bff,#b04bff)"></i>', `SNOTEL stations: depth, and new snow in 3 days (0, 1", 6", 12"+)${wx.snotelDate ? `, readings of ${new Date(wx.snotelDate + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ''}; tap one`],
     on('snowdepth') && ['<i class="sw-ramp" style="background:linear-gradient(90deg,#abc1bf,#63a9cb,#3c3fc2,#7d01bb,#b404b1,#8b4545)"></i>', 'Snow depth: 2", 10", 3 ft, 8 ft, 16 ft+ (NOAA NOHRSC model, daily, ~1 km)'],
     document.querySelector('.alta-marker') && ['<b class="am-mono">AL</b>', 'Alta: snow forecast, next 5 days (tap)'],
     on('track-line') && map.querySourceFeatures('track').length > 0 && ['<i class="sw-line" style="background:#ff5a5a"></i>', 'Your recorded track'],
@@ -732,7 +786,7 @@ async function identify(lngLat, place) {
     <div class="id-src">Terrain: USGS 3DEP elevation (AWS Terrain Tiles), slope from its ~7 m grid${z?.level ? ` · rating: ${esc(z.center)} via avalanche.org, issued ${esc(new Date(z.start).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}` : ''}</div>
     <div class="id-acts"><a class="id-act" href="${esc(spotHref(sp))}">Snow forecast</a><button class="id-act" data-save>${isSaved(sp.id) ? 'Saved ✓' : 'Save spot'}</button></div>`)
     .getElement().querySelector('[data-save]')?.addEventListener('click', ev => { saveSpot(sp); ev.currentTarget.textContent = 'Saved ✓'; });
-  draw();
+  draw(); keepInView(pop);
   if (!z || z.off || !s || typeof avyForecastFor !== 'function') return;
   // The zone's problems that include this slope's aspect (and its elevation band, where the center
   // gives the band's range in feet)
@@ -743,6 +797,7 @@ async function identify(lngLat, place) {
   const today = f.danger.find(d => d.day === 'current') || f.danger[0];
   const hits = f.problems.map(pr => ({ pr, at: ['upper', 'middle', 'lower'].filter(k => pr.location.includes(`${asp} ${k}`)) }))
     .filter(x => x.at.length && (!band || x.at.includes(band)));
+  setTimeout(() => keepInView(pop), 0);
   const bandTxt = k => f.bands[k]?.name?.split(' · ')[0] || k;
   draw(`${band && today ? `<div>Its band (${esc(bandTxt(band))}): ${chip(today[band])}</div>` : ''}
     <div class="id-probs">${s.slope < 20 ? `<span class="muted">Under 20°: avalanches rarely start here, but check what's above.</span><br>` : ''}${hits.length
