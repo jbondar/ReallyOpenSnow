@@ -72,6 +72,7 @@ export default {
     if (url.pathname === '/api/report') return edgeCached(request, '/api/report', 900, altaReport);
     if (url.pathname === '/api/widget') return edgeCached(request, '/api/widget', 1800, () => widgetData(env));
     if (url.pathname === '/api/camtimes' && resort) return edgeCached(request, `/api/camtimes?r=${resort.id}`, 60, () => camTimes(resort));
+    if (url.pathname === '/api/local' && resort?.local) return edgeCached(request, `/api/local?r=${resort.id}`, 1800, () => localPosts(resort.local));
     if (url.pathname === '/api/video' && resort?.video) return edgeCached(request, `/api/video?r=${resort.id}`, 1800, () => latestVideos(resort.video));
     if (url.pathname === '/api/run' && request.method === 'POST') {
       if (!env.RUN_KEY || request.headers.get('x-run-key') !== env.RUN_KEY) return new Response('Forbidden', { status: 403 });
@@ -653,4 +654,22 @@ async function modelRuns() {
       .then(d => [name, d?.last_run_initialisation_time ? { run: d.last_run_initialisation_time * 1000, ready: d.last_run_availability_time * 1000 } : null])
       .catch(() => [name, null])));
   return Object.fromEntries(out);
+}
+
+// A resort's local forecasters (data/resorts.json "local"): the latest post titles, dates and links from
+// the free blogs' public feeds (Blogger JSON). Only feeds listed there are read; paid ones are only linked.
+async function localPosts(local) {
+  return Promise.all(local.map(async l => {
+    const out = { name: l.name, by: l.by, url: l.url, paid: !!l.paid, posts: [] };
+    if (!l.feed) return out;
+    try {
+      const r = await fetch(l.feed, { headers: UA, signal: AbortSignal.timeout(10000) });
+      const d = await r.json();
+      out.posts = (d.feed?.entry || []).slice(0, 3).map(e => ({
+        title: String(e.title?.$t || '').slice(0, 200), date: e.published?.$t?.slice(0, 10) || null,
+        url: e.link?.find(x => x.rel === 'alternate')?.href || l.url,
+      }));
+    } catch { /* the link still shows */ }
+    return out;
+  }));
 }

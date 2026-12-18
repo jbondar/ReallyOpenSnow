@@ -359,7 +359,9 @@ window.addEventListener('resize', () => { if (!$('t-map').hidden && tm.ready) ma
 function loadExtras() {
   renderSocial();
   // The avalanche forecast zone this point is in, with today's rating; opens the map there
-  getJSON(`api/avyat?lat=${R.point.lat.toFixed(3)}&lon=${R.point.lon.toFixed(3)}`).then(({ zone: z }) => {
+  const avyP = getJSON(`api/avyat?lat=${R.point.lat.toFixed(3)}&lon=${R.point.lon.toFixed(3)}`);
+  renderLocal(avyP);
+  avyP.then(({ zone: z }) => {
     if (!z) return;
     const g = DANGER[z.level];
     const rating = z.off ? 'Off season' : g ? `${z.level} ${g.name}` : 'No rating';
@@ -373,6 +375,33 @@ function loadExtras() {
     $('alta24').hidden = false;
   }).catch(() => {});
   if (R.video) getJSON(`api/video?r=${R.id}`).then(v => { if (!v.error) renderVideo(v); }).catch(() => {});
+}
+
+// Local reports (Report tab): the avalanche center's bottom line, shown in full (public, via avalanche.org);
+// the resort's local forecasters: free blogs' latest post titles, paid ones (OpenSnow) linked only;
+// and the NWS discussion below it. Text from feeds is escaped, never put on the page as markup.
+async function renderLocal(avyP) {
+  const el = $('local'), parts = [];
+  const ext = ICON.external;
+  const avy = (async () => {
+    const { zone: z } = await avyP;
+    if (!z) return '';
+    const head = `<div class="loc-head"><b>${esc(z.center)}</b><span class="muted">${esc(z.name)}</span></div>`;
+    try {
+      const f = await getJSON(`api/avyforecast?center=${z.center_id}&zone=${z.id}`);
+      if (f.detail && f.bottom) return `<div class="loc">${head}<p>${esc(f.bottom.split('\n')[0])}</p><a href="${esc(z.link)}" target="_blank" rel="noopener">Full forecast · issued ${esc(new Date(f.published).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' }))} ${ext}</a></div>`;
+    } catch { /* the link still shows */ }
+    return `<div class="loc">${head}<a href="${esc(z.link)}" target="_blank" rel="noopener">Today's avalanche forecast ${ext}</a></div>`;
+  })().catch(() => '');
+  const local = R.local?.length ? getJSON(`api/local?r=${R.id}`).catch(() => R.local.map(l => ({ ...l, posts: [] }))) : Promise.resolve([]);
+  const [a, ls] = await Promise.all([avy, local]);
+  parts.push(a);
+  for (const l of ls) {
+    parts.push(`<div class="loc"><div class="loc-head"><b>${esc(l.name)}</b><span class="muted">${esc(l.by || '')}</span></div>${l.posts?.length
+      ? `<ul class="loc-posts">${l.posts.map(p => `<li><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a><small>${esc(p.date || '')}</small></li>`).join('')}</ul>` : ''}
+      <a href="${esc(l.url)}" target="_blank" rel="noopener">${l.paid ? 'Read on OpenSnow (subscription)' : 'Open the blog'} ${ext}</a></div>`);
+  }
+  el.innerHTML = parts.filter(Boolean).join('') || '<p class="muted">No local reports for this place.</p>';
 }
 
 // UDOT Cottonwoods on Instagram (Alta): Instagram's own profile embed, cut down to its row of newest
