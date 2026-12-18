@@ -309,7 +309,9 @@ map.once('style.load', async () => {
   map.addSource('avy', { type: 'geojson', data: paths, generateId: true });
   map.addLayer({ id: 'avy-fill', type: 'fill', source: 'avy', paint: { 'fill-color': '#ff3b6b', 'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.35, 0.14] } });
   map.addLayer({ id: 'avy-line', type: 'line', source: 'avy', paint: { 'line-color': '#ff3b6b', 'line-width': 1.2, 'line-opacity': 0.85 } });
-  map.addLayer({ id: 'avy-label', type: 'symbol', source: 'avy', minzoom: 13, filter: ['has', 'name'], layout: { 'text-field': ['get', 'name'], 'text-font': ['Open Sans Semibold'], 'text-size': 11, 'symbol-placement': 'point' }, paint: { 'text-color': '#ffd6df', 'text-halo-color': '#3a0010', 'text-halo-width': 1.2 } });
+  map.addLayer({ id: 'avy-label', type: 'symbol', source: 'avy', minzoom: 13, filter: ['any', ['has', 'name'], ['has', 'pathName']], layout: { 'text-field': ['coalesce', ['get', 'name'], ['get', 'pathName']], 'text-font': ['Open Sans Semibold'], 'text-size': 11, 'symbol-placement': 'point' }, paint: { 'text-color': '#ffd6df', 'text-halo-color': '#3a0010', 'text-halo-width': 1.2 } });
+
+  map.on('moveend', loadCaicPaths); loadCaicPaths();
 
   // Tours, drawn the onX way and then some: a soft glow, a dark casing, a bright dashed core and
   // direction chevrons, with a pin and name at each objective. Cyan because every warm and purple hue
@@ -324,6 +326,15 @@ map.once('style.load', async () => {
   map.addLayer({ id: 'tours-arrows', type: 'symbol', source: 'tours', minzoom: 12, layout: { 'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 12, 60, 16, 110], 'icon-image': 'tour-chev', 'icon-size': W(0.7, 1), 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
   map.addLayer({ id: 'tours-hit', type: 'line', source: 'tours', paint: { 'line-color': '#000', 'line-width': 22, 'line-opacity': 0 } });
   map.addLayer({ id: 'tours-pin', type: 'symbol', source: 'tour-ends', layout: { 'icon-image': 'tour-pin', 'icon-anchor': 'bottom', 'icon-size': W(0.75, 1), 'icon-allow-overlap': true, 'text-field': ['get', 'name'], 'text-font': ['Open Sans Semibold'], 'text-size': W(12, 15), 'text-anchor': 'top', 'text-offset': [0, 0.3], 'text-max-width': 8, 'text-optional': true }, paint: { 'text-color': '#ffffff', 'text-halo-color': '#06121c', 'text-halo-width': 2.2, 'text-halo-blur': 0.3 } });
+
+  // Ski routes mapped in OpenStreetMap, beyond the Wasatch (tools/osm_routes.py): white, thinner than the
+  // curated tours, skin tracks dashed and descents solid, named along the line
+  map.addSource('osmroutes', { type: 'geojson', data: 'data/osm_routes.geojson', attribution: '<a href="https://www.openstreetmap.org/copyright" target="_blank">© OpenStreetMap contributors</a>' });
+  map.addLayer({ id: 'osmr-casing', type: 'line', source: 'osmroutes', minzoom: 10, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#06121c', 'line-width': W(3.5, 7), 'line-opacity': 0.85 } });
+  map.addLayer({ id: 'osmr-line', type: 'line', source: 'osmroutes', minzoom: 10, filter: ['==', ['get', 'kind'], 'down'], layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#f4f8ff', 'line-width': W(1.6, 3.4) } });
+  map.addLayer({ id: 'osmr-up', type: 'line', source: 'osmroutes', minzoom: 10, filter: ['==', ['get', 'kind'], 'up'], layout: { 'line-join': 'round', 'line-cap': 'butt' }, paint: { 'line-color': '#f4f8ff', 'line-width': W(1.6, 3.4), 'line-dasharray': [2, 1.4] } });
+  map.addLayer({ id: 'osmr-label', type: 'symbol', source: 'osmroutes', minzoom: 12.5, filter: ['has', 'name'], layout: { 'symbol-placement': 'line', 'text-field': ['get', 'name'], 'text-font': ['Open Sans Semibold'], 'text-size': 12, 'text-offset': [0, -0.9] }, paint: { 'text-color': '#ffffff', 'text-halo-color': '#06121c', 'text-halo-width': 1.8 } });
+  map.addLayer({ id: 'osmr-hit', type: 'line', source: 'osmroutes', minzoom: 10, paint: { 'line-color': '#000', 'line-width': 18, 'line-opacity': 0 } });
 
   map.addSource('tour-marks', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addLayer({ id: 'tour-marks-dot', type: 'circle', source: 'tour-marks', paint: { 'circle-radius': ['match', ['get', 'kind'], 'death', 4, 5], 'circle-color': ['match', ['get', 'kind'], 'death', '#2b0a12', 'place', '#ffcf4a', '#ffffff'], 'circle-stroke-color': ['match', ['get', 'kind'], 'death', '#ff6b8a', 'place', '#0b0f14', '#7c3aed'], 'circle-stroke-width': 2 } });
@@ -374,17 +385,29 @@ map.on('click', e => {
   if (draw.on) { setDraw([...draw.pts, [+e.lngLat.lng.toFixed(6), +e.lngLat.lat.toFixed(6)]]); return; }
   const tourHit = map.getLayer('tours-hit') && map.queryRenderedFeatures([[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]], { layers: ['tours-pin', 'tours-hit'] })[0];
   if (tourHit) { selectTour(tourHit.properties.id); return; }
+  const osmHit = map.getLayer('osmr-hit') && map.getLayoutProperty('osmr-hit', 'visibility') !== 'none' && map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: ['osmr-hit'] })[0];
+  if (osmHit) { osmRoutePopup(osmHit, e.lngLat); return; }
   const feats = map.queryRenderedFeatures(e.point, { layers: ['avy-fill', 'zones-line'].filter(l => map.getLayer(l) && map.getLayoutProperty(l, 'visibility') !== 'none') });
   const st = map.getLayer('snotel-pt') && map.getLayoutProperty('snotel-pt', 'visibility') !== 'none'
     && map.queryRenderedFeatures([[e.point.x - 10, e.point.y - 10], [e.point.x + 10, e.point.y + 10]], { layers: ['snotel-pt'] })[0];
   if (st) { snotelPopup(st); return; }
   const avy = feats.find(f => f.layer.id === 'avy-fill');
+  if (avy) keyFold();   // the key would cover the popup
+  if (avy && avy.properties.src === 'caic') {
+    const p = avy.properties, val = v => String(v ?? '').trim();
+    const rows = [['Path code', p.pathCode], ['Also called', p.pathAlias], ['Highway milepost', p.MilePost], ['Notes', p.pathComments]]
+      .filter(([, v]) => val(v)).map(([k, v]) => `<div>${k}: <b>${esc(val(v))}</b></div>`).join('');
+    keepInView(new maplibregl.Popup({ maxWidth: '280px' }).setLngLat(e.lngLat)
+      .setHTML(`<b>${esc(val(p.pathName) || 'Unnamed avalanche path')}</b>${rows}<div class="muted small" style="margin-top:6px">Source: <a href="${CAIC_ITEM}" target="_blank" rel="noopener">Colorado Avalanche Information Center, Colorado Highway Avalanche Paths ↗</a> (© 2025, CC BY-NC-ND 4.0), shown as published. Highway paths only: CAIC's layer leaves out the backcountry and ski areas, and its outlines are estimates.</div>`)
+      .addTo(map));
+    return;
+  }
   if (avy) {
     const p = avy.properties;
     const rows = [['Size', p.size], ['Return interval', p.return_interval], ['Start zone elev', p.start_elev], ['Vertical fall', p.vertical_fall], ['Start zone aspect', p.start_aspect]]
       .filter(([, v]) => v).map(([k, v]) => `<div>${k}: <b>${esc(v)}</b></div>`).join('');
     keepInView(new maplibregl.Popup({ maxWidth: '260px' }).setLngLat(e.lngLat)
-      .setHTML(`<b>${esc(p.name || 'Unnamed avalanche path')}</b>${rows || '<div class="muted">No more attributes in the source data.</div>'}<div class="muted small" style="margin-top:4px">Source: SGID Avalanche Paths (1989)</div>`)
+      .setHTML(`<b>${esc(p.name || 'Unnamed avalanche path')}</b>${rows || '<div class="muted">No more attributes in the source data.</div>'}<div class="muted small" style="margin-top:4px">Source: <a href="https://gis.utah.gov/products/sgid/geoscience/avalanche-paths/" target="_blank" rel="noopener">Utah SGID Avalanche Paths ↗</a> (1989 survey)</div>`)
       .addTo(map));
     return;
   }
@@ -504,7 +527,7 @@ function bindUI() {
    Layers. Back steps up a page; on phones it rises from the bottom and drags down to close. */
 const PAGE_TITLE = { root: 'Menu', tours: 'Tours', plan: 'Tour', base: 'Base map', shade: 'Shading', rose: 'Avalanche rose', layers: 'Layers' };
 const MODE_NAME = { none: 'Off', slope: 'Slope', aspect: 'Aspect', match: 'Rose', safe: 'Low-angle' };
-const LAYER_NAME = { avypaths: 'Slide paths', ates: 'ATES', runout: 'Runout', zones: 'Avalanche danger', radar: 'Radar', sun: 'Sun and shade', snowfc: 'Heavy snow chance', snowdepth: 'Snow depth', snotel: 'Snow stations' };
+const LAYER_NAME = { avypaths: 'Slide paths', osmroutes: 'Ski routes (OpenStreetMap)', ates: 'ATES', runout: 'Runout', zones: 'Avalanche danger', radar: 'Radar', sun: 'Sun and shade', snowfc: 'Heavy snow chance', snowdepth: 'Snow depth', snotel: 'Snow stations' };
 let menuStack = ['root'];
 function showPage() {
   const cur = menuStack.at(-1);
@@ -899,6 +922,8 @@ function applyLayerToggles() {
   const on = id => document.querySelector(`[data-layer="${id}"]`)?.getAttribute('aria-pressed') === 'true';
   const vis = (ids, v) => ids.forEach(id => map.getLayer(id) && map.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none'));
   vis(['avy-fill', 'avy-line', 'avy-label'], on('avypaths'));
+  vis(['osmr-casing', 'osmr-line', 'osmr-up', 'osmr-label', 'osmr-hit'], on('osmroutes'));
+  if (on('avypaths')) loadCaicPaths();
   vis(['zones-fill', 'zones-line', 'zones-label'], on('zones'));
   vis(['ates'], on('ates'));
   vis(['radar'], on('radar'));
@@ -952,6 +977,7 @@ function renderKeyList() {
   const rows = [
     seen('tours-line') && ['<i class="sw-line" style="background:#2ee6ff"></i>', 'Ski tours (tap one for its card)'],
     seen('tours-pin') && ['<i class="sw-pin"></i>', 'Tour objective'],
+    (seen('osmr-line') || seen('osmr-up')) && ['<i class="sw-line" style="background:#f4f8ff"></i>', 'Ski routes mapped in OpenStreetMap: dashed up, solid down (tap one)'],
     state.route?.length > 1 && ['<i class="sw-line" style="background:#ffcf4a"></i>', 'Your picked tour'],
     seen('avy-line') && ['<i class="sw-box" style="border-color:#ff3b6b;background:rgba(255,59,107,.18)"></i>', `Avalanche paths: ${[...new Set(map.queryRenderedFeatures({ layers: ['avy-line'] }).map(f => f.properties.src || 'sgid'))].map(k => AVY_PATH_SRC[k] || k).join('; ')} (tap one)`],
     (on('ates') || on('runout') || state.mode === 'safe') && (() => {
@@ -972,8 +998,43 @@ function renderKeyList() {
   ].filter(Boolean);
   el.innerHTML = rows.map(([sw, t]) => `<span>${sw}${t}</span>`).join('');
 }
+// A route mapped in OpenStreetMap: what it is, a link to the way itself, and "Measure" to load it into
+// the route tools (distance, gain, steepest slope, profile, GPX)
+async function osmRoutePopup(f, at) {
+  keyFold();
+  const p = f.properties, id = String(p.id).replace(/^w/, '');
+  const full = (await fetch('data/osm_routes.geojson').then(r => r.json()).catch(() => null))?.features.find(x => x.properties.id === p.id);
+  const kind = p.kind === 'up' ? 'Skin track (mapped as a ski tour)' : 'Backcountry descent (mapped)';
+  const pop = new maplibregl.Popup({ maxWidth: '280px' }).setLngLat(at).setHTML(`<b>${esc(p.name || 'Unnamed route')}</b>
+    <div>${kind} · ${(p.m / 1609.34).toFixed(1)} mi${p.difficulty ? ` · rated ${esc(p.difficulty)}` : ''}</div>
+    <div class="muted small" style="margin-top:4px">Drawn by OpenStreetMap contributors, not checked by this app: conditions, closures and avalanche terrain along it are yours to judge. <a href="https://www.openstreetmap.org/way/${encodeURIComponent(id)}" target="_blank" rel="noopener">OpenStreetMap way ${esc(id)} ↗</a></div>
+    ${full ? '<div class="id-acts"><button class="id-act" data-measure>Measure: gain, slope, profile</button></div>' : ''}`).addTo(map);
+  keepInView(pop);
+  pop.getElement().querySelector('[data-measure]')?.addEventListener('click', () => {
+    pop.remove();
+    draw.name = p.name || `OSM way ${id}`;
+    setDraw(full.geometry.coordinates.map(c => [c[0], c[1]]));
+  });
+}
 // Where each avalanche-path outline comes from, by the feature's src (Utah's have none: SGID)
-const AVY_PATH_SRC = { sgid: 'Utah SGID, 1989 survey' };
+const AVY_PATH_SRC = { sgid: 'Utah SGID, 1989 survey', caic: "CAIC's Colorado highway paths (highways only)" };
+// Colorado: CAIC's highway avalanche paths, read straight from CAIC's own map service each session and
+// drawn as published (its licence, CC BY-NC-ND 4.0, allows that with credit, not altered copies), only
+// once the map is over Colorado with slide paths on. CAIC: highway corridors only, outlines estimated.
+const CAIC_PATHS = 'https://services3.arcgis.com/8qvQwgoMDmNYx8L0/arcgis/rest/services/Colorado_Highway_Avalanche_Paths/FeatureServer/0/query?where=1%3D1&outFields=pathName,pathCode,pathAlias,MilePost,pathComments&outSR=4326&f=geojson';
+const CAIC_ITEM = 'https://www.arcgis.com/home/item.html?id=dfb863f741db4a9eada18e0881cd2c8f';
+let caicP = null;
+function loadCaicPaths() {
+  if (caicP || !state.avyPaths || !map.getSource('avy') || map.getLayoutProperty('avy-fill', 'visibility') === 'none') return;
+  const b = map.getBounds();
+  if (b.getEast() < -109.1 || b.getWest() > -102 || b.getNorth() < 36.9 || b.getSouth() > 41.1) return;
+  caicP = fetch(CAIC_PATHS, { signal: AbortSignal.timeout(30000) }).then(r => r.json()).then(d => {
+    if (!d.features?.length) throw new Error('no paths');
+    const add = d.features.map(f => { const g = { ...f, properties: { ...f.properties, src: 'caic' } }; g.bbox = bboxOf(g.geometry); return g; });
+    state.avyPaths = { ...state.avyPaths, features: [...state.avyPaths.features, ...add] };
+    map.getSource('avy').setData(state.avyPaths);
+  }).catch(() => { caicP = null; });   // tried again on the next move
+}
 // Rotating and tilting with a Mac trackpad: browsers don't hand a two-finger twist to web pages
 // (Safari alone, as its own gesture events), so Shift + scroll rotates and Alt/Option + scroll tilts,
 // in any browser; in Safari a twist rotates too. Plain scroll and pinch still zoom.
@@ -1212,7 +1273,8 @@ async function updateRoute() {
     for (const f of state.avyPaths.features) {
       for (const p of pts) {
         if (inBbox(p, f.bbox) && inPolygon(p, f.geometry)) {
-          crossed.set(f.properties.name || 'Unnamed path', (crossed.get(f.properties.name || 'Unnamed path') || 0) + 1);
+          const n = f.properties.name || f.properties.pathName || 'Unnamed path';
+          crossed.set(n, (crossed.get(n) || 0) + 1);
           break;
         }
       }
